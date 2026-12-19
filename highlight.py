@@ -1,4 +1,5 @@
 """Create a separate Word review copy without changing reference text."""
+from autofix import fix
 from word_notes import Notes, clean, explain, save
 import re
 import sys
@@ -179,15 +180,19 @@ def available(folder,stem):
     return path
 
 
-def process(path,title):
+def process(path,title,autofix=False):
     root,stem = location(path)
     with TemporaryDirectory() as tmp:
         draft = Path(tmp)/'draft.docx'
         clean(path,draft)
         if list(entries(draft)) != list(entries(path)):
             raise ValueError('Cleanup changed reference text or italics')
+        if autofix:
+            fixed = Path(tmp)/'fixed.docx'
+            fix(draft,fixed,title)
+            draft = fixed
         errors, count_issue = validate(path,title,draft)
-        pending = errors
+        pending = errors or (autofix and any(check(s,f,title) for s,f in entries(draft)))
         if pending:
             result = Path(tmp)/'annotated.docx'
             if result == draft:
@@ -213,10 +218,19 @@ def main():
     cli.add_argument('--title', choices=['either','comma','period'], default='either')
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument('--clean', action='store_true', help='Validate and route reviews to cleaned/ or needs_review/')
+    mode.add_argument('--autofix', action='store_true', help='Correct clear punctuation and annotate remaining findings')
     mode.add_argument('--verify', action='store_true', help='Read-only validation of current documents')
     args = cli.parse_args()
-    validating = args.clean or args.verify
-    if validating and args.source.is_dir() and args.source.name in ('cleaned','needs_review'):
+    validating = args.clean or args.verify or args.autofix
+    if args.autofix and args.source.is_dir() and args.source.name not in ('reviews','cleaned','needs_review'):
+        reviews = {p.parent.name: current(p) for p in latest_reviews(args.source)}
+        for source in sorted(args.source.iterdir()):
+            if (source.is_file() and source.suffix.lower()=='.docx'
+                    and not source.name.startswith(('~$', '.'))
+                    and not re.search(r'-review(?:-\d+)?$',source.stem,re.I)):
+                reviews.setdefault(source.stem,source)
+        papers = list(reviews.values())
+    elif validating and args.source.is_dir() and args.source.name in ('cleaned','needs_review'):
         papers = sorted(p for p in args.source.glob('*.docx') if not p.name.startswith(('~$','.')))
     elif validating and args.source.is_dir() and ((args.source/'reviews').is_dir() or args.source.name=='reviews'):
         papers = [current(p) for p in latest_reviews(args.source)]
@@ -238,8 +252,11 @@ def main():
     failed = 0
     for paper in papers:
         try:
-            if args.clean:
-                pending += bool(process(paper,args.title))
+            if args.clean or args.autofix:
+                if (args.autofix and paper.parent.name not in ('cleaned','needs_review')
+                        and paper.parent.parent.name != 'reviews'):
+                    paper = create(paper,args.title)
+                pending += bool(process(paper,args.title,args.autofix))
             elif args.verify:
                 pending += bool(validate(paper,args.title)[0])
             else:

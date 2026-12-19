@@ -43,3 +43,30 @@ class Validation(unittest.TestCase):
             self.assertEqual(current(review).parent,root/'cleaned')
             self.assertFalse(pending.exists())
             self.assertEqual(review.read_bytes(),before)
+
+
+class Autofix(unittest.TestCase):
+    def test_safe_and_uncertain(self):
+        from autofix import corrections
+        def apply(s):
+            edits = corrections(s,[False]*len(s),'either')
+            return ''.join(edits.get(i,c) for i,c in enumerate(s))
+        raw = 'A. Rao et al., 2024, Safety. J. Testing, 16(2) 10-20'
+        expected = 'A. Rao et al. 2024. Safety. J. Testing, 16(2), 10-20.'
+        self.assertEqual(apply(raw),expected)
+        self.assertEqual(apply(expected),expected)
+        for text in ['A. Rao. 2024. Safety. J. Testing, 16(2), 10-20 https://doi.org/10.1234/test-20',
+                     'A. Rao, 2024. PhD Thesis, University', 'Unknown, 2024. Title']:
+            self.assertEqual(apply(text),text)
+
+    def test_clean_result(self):
+        with TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            root = Path(tmp)
+            paper = root/'demo.docx'
+            write_doc(paper,',')
+            before = paper.read_bytes()
+            create(paper)
+            review = root/'reviews/demo/demo-review.docx'
+            self.assertFalse(process(review,'either',True))
+            self.assertEqual(paper.read_bytes(),before)
+            self.assertEqual(validate(current(review),'either')[0],0)
