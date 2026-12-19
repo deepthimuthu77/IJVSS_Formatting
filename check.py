@@ -1,0 +1,134 @@
+"""Read-only IJVSS journal reference checker for DOCX."""
+import argparse
+import re
+import sys
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
+LINK = re.compile(r'https?://|\bdoi\s*:|\b10\.\d{4,9}/', re.I)
+VOLUME = re.compile(r'\b(?:vol(?:ume)?\.?|vl)\s*[-–]?\s*(?=\d)|\b(?=\d+,\s*$)|\b(?=\d+\s*(?:\(\d+\)|[, ]+\s*\d+[-–]))', re.I)
+END = re.compile(r'(?:appendi[xc]|acknowledg|author biographies|ijvss authors|supplement|declarations|funding|conflict of interest)', re.I)
+
+
+def read_paragraph(p):
+    text = ''
+    flags = []
+    for run in p.iter(W+'r'):
+        value = ''.join(n.text or '' if n.tag == W+'t' else ' '
+                        for n in run if n.tag in (W+'t', W+'tab', W+'br'))
+        italic = run.find('./{*}rPr/{*}i')
+        active = italic is not None and italic.get(W+'val', '1') not in ('false','off','0')
+        flags.extend([active] * len(value))
+        text += value
+    start = len(text) - len(text.lstrip())
+    return text.strip(), flags[start:start+len(text.strip())]
+
+
+def entries(path, indexed=False):
+    with zipfile.ZipFile(path) as doc:
+        body = ET.fromstring(doc.read('word/document.xml')).find(W+'body')
+    found = False
+    for index,p in enumerate(body.findall(W+'p')):
+        s, flags = read_paragraph(p)
+        if not found:
+            found = bool(re.fullmatch(r'(?:\d+[.)]?\s*)?references\s*[:.]?', s, re.I))
+        elif s:
+            style = p.find('./{*}pPr/{*}pStyle')
+            if END.match(s) or (style is not None and style.get(W+'val','').lower().startswith('heading')):
+                break
+            yield (index,s,flags) if indexed else (s,flags)
+    if not found:
+        raise ValueError('No standalone References heading found')
+
+
+def check(s, flags, separator='either', marks=None):
+    def mark(a,b,msg,color='yellow'):
+        if b > a >= 0 and marks is not None:
+            marks.append((a,b,color,msg))
+        if msg not in issues:
+            issues.append(msg)
+    def point(end,msg):
+        mark(end-1,end,msg)
+
+    link = LINK.search(s)
+    core = s[:link.start()].rstrip() if link else s
+    year = YEAR.search(core)
+    if not year or 'springer' in core.lower() or re.search(r'\b(?:thesis|proceedings)\b|\beds?\.|[.,]\s+in\s+[A-Z]',core,re.I):
+        return ['Review source type or year']
+    issues = []
+    if not core[:year.start()].rstrip().endswith('.'):
+        point(len(core[:year.start()].rstrip()),'Expected full stop before year')
+    if core[year.end():year.end()+1] != '.':
+        point(year.end()+int(core[year.end():year.end()+1] in (',',';',':')),'Expected full stop after year')
+    if not link and not core.endswith('.'):
+        point(len(core),'Expected final full stop')
+    if link and not core.endswith(('.',',')):
+        point(len(core),'Review missing separator before link')
+    vol = VOLUME.search(core, year.end())
+    if not vol:
+        return issues + ['Review journal and volume manually']
+    prefix = core[:vol.start()].rstrip()
+    if not prefix.endswith(','):
+        point(len(prefix),'Expected comma before volume')
+    end = len(prefix.rstrip(', '))
+    start = end
+    while start > year.end() and flags[start-1]:
+        start -= 1
+    # Prefer a formatted span, then try a title boundary for unformatted journals.
+    if start < end and not prefix[:start].rstrip().endswith(('.', ',')):
+        issues.append('Review title separator or partial journal italics')
+    if start == end or not core[year.end():start].strip(' .,'):
+        bounds = list(re.finditer(r'(?<!\b[A-Z])[.,]\s+(?=[A-Z])', core[year.end()+1:end]))
+        if not bounds:
+            return issues + ['Review title boundary and journal italics']
+        start = year.end()+1+bounds[-1].end()
+    journal = core[start:end].strip()
+    if not journal:
+        return issues + ['Review missing journal']
+    title = core[year.end()+1:start].rstrip()
+    if not title.endswith(('.',',')):
+        point(year.end()+1+len(title),'Review missing punctuation after title')
+    elif separator != 'either' and not title.endswith({'comma':',','period':'.'}[separator]):
+        point(year.end()+1+len(title),'Expected '+separator+' after title')
+    for lo,hi,want,msg in [(year.end()+1,start,False,'Review italics in article title'),
+                           (start,end,True,'Check journal italics')]:
+        for match in re.finditer(r'[^\W_]+',core[lo:hi]):
+            for i in range(lo+match.start(),lo+match.end()):
+                if flags[i] != want:
+                    if marks and marks[-1][1]==i and marks[-1][3]==msg:
+                        marks[-1]=(marks[-1][0],i+1,'cyan',msg)
+                    else:
+                        mark(i,i+1,msg,'cyan')
+    tail = core[vol.end():].rstrip('., ')
+    if re.match(r'\d+(?:\(\d+\))?[. ]+\s*(?:pp?\.|art\.|no\.|\d+[-–])',tail,re.I):
+        point(vol.end()+re.match(r'\d+(?:\(\d+\))?',tail).end(),'Expected comma after volume or issue')
+    return [f'{msg} [{journal}]' for msg in issues]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('file', type=Path)
+    parser.add_argument('--title', choices=['either','comma','period'], default='either')
+    args = parser.parse_args()
+    try:
+        rows = list(entries(args.file))
+        if not rows:
+            raise ValueError('No reference paragraphs found')
+    except (OSError, KeyError, zipfile.BadZipFile, ET.ParseError, ValueError) as exc:
+        sys.exit(str(exc))
+    flagged = 0
+    for i,(s, flags) in enumerate(rows,1):
+        issues = check(s, flags, args.title)
+        if issues:
+            flagged += 1
+            print(f'[{i}] {s[:55]}…')
+            for msg in issues:
+                print('  -',msg)
+    print(f'{len(rows)} entries scanned, {flagged} flagged for review (title rule: {args.title})')
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,14 @@
+*.[dD][oO][cC]*
+*.pdf
+*.PDF
+review.txt
+*-review*.txt
+reviews/
+cleaned/
+needs_review/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.DS_Store
+.github/modernize/.runtime/
