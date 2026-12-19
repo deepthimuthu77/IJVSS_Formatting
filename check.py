@@ -44,6 +44,43 @@ def entries(path, indexed=False):
         raise ValueError('No standalone References heading found')
 
 
+# Match complete fields only, never a journal name inside the article title.
+JOURNALS = {
+    'IEEE Access', 'Chemical Engineering Journal', 'Materials & Design',
+    'International Journal of Vehicle Structures and Systems',
+    'Int. J. Vehicle Structures & Systems', 'Journal of Materials Science',
+    'Materials Today Sustainability', 'Nano-Micro Letters', 'Nano Today',
+    'Composites Part B: Engineering', 'Composites Part C: Open Access',
+    'Progress in Materials Science', 'Progress in Energy and Combustion Science',
+    'Materials Science and Engineering: R: Reports',
+}
+
+
+def journal_span(s):
+    core = LINK.split(s, maxsplit=1)[0].rstrip()
+    year = YEAR.search(core)
+    if not year or not core[:year.start()].strip() or re.search(
+            r'\b(?:thesis|proceedings|conference|springer|chapter)\b|\beds?\.|[.,]\s+in\s+',core,re.I):
+        return None
+    vol = VOLUME.search(core,year.end())
+    if not vol or not re.match(r'\d+(?:\(\d+\))?,\s*(?:(?:no\.\s*\d+,\s*)?(?:pp?\.\s*)?\d+\s*[-–]\s*\d+|Art\.\s*no\.\s*\d+)',core[vol.end():],re.I):
+        return None
+    prefix = core[:vol.start()].rstrip()
+    if not prefix.endswith(','):
+        return None
+    end = len(prefix[:-1].rstrip())
+    matches = []
+    for sep in re.finditer(r'[.,]\s+',core[year.end()+1:end]):
+        start = year.end()+1+sep.end()
+        name = core[start:end]
+        if not core[year.end()+1:start-1].strip(' .,'):
+            continue
+        if name in JOURNALS or re.fullmatch(
+                r'(?:International )?Journal of [A-Z][\w-]*(?: (?:[A-Z][\w-]*|of|and|the|&)){0,8}',name):
+            matches.append((start,end))
+    return matches[0] if len(matches)==1 else None
+
+
 def check(s, flags, separator='either', marks=None):
     def mark(a,b,msg,color='yellow'):
         if b > a >= 0 and marks is not None:
@@ -78,7 +115,10 @@ def check(s, flags, separator='either', marks=None):
     while start > year.end() and flags[start-1]:
         start -= 1
     # Prefer a formatted span, then try a title boundary for unformatted journals.
-    if start < end and not prefix[:start].rstrip().endswith(('.', ',')):
+    confident = journal_span(s)
+    if confident:
+        start,end = confident
+    elif start < end and not prefix[:start].rstrip().endswith(('.', ',')):
         issues.append('Review title separator or partial journal italics')
     if start == end or not core[year.end():start].strip(' .,'):
         bounds = list(re.finditer(r'(?<!\b[A-Z])[.,]\s+(?=[A-Z])', core[year.end()+1:end]))

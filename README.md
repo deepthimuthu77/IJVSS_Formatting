@@ -16,13 +16,13 @@ For a single paper, I use `python3 highlight.py paper.docx`.
 
 ## Fixing and reviewing references
 
-To fix common punctuation errors across all the papers, I run
+To fix common punctuation errors and italicise journal names across all the papers, I run
 
 ```bash
 python3 highlight.py --autofix
 ```
 
-For example, it changes `et al., 2024.` to `et al. 2024.` when it can identify the author list and year. I still check journal italics, book chapters and punctuation around DOI links myself.
+For example, it changes `et al., 2024.` to `et al. 2024.` when it can identify the author list and year. It also italicises names like `IEEE Access` when the surrounding title, volume and page range or article number make the boundaries clear. It checks a small list of journal names and recognises common “Journal of” titles. I still review unfamiliar abbreviations, book chapters and punctuation around DOI links myself.
 
 I open the copies in `needs_review/`, go through the Word comments and save my edits. Then I check what's left without changing any files.
 

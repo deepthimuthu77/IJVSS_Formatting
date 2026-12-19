@@ -218,7 +218,7 @@ def main():
     cli.add_argument('--title', choices=['either','comma','period'], default='either')
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument('--clean', action='store_true', help='Validate and route reviews to cleaned/ or needs_review/')
-    mode.add_argument('--autofix', action='store_true', help='Correct clear punctuation and annotate remaining findings')
+    mode.add_argument('--autofix', action='store_true', help='Fix punctuation and italicise confidently identified journals')
     mode.add_argument('--verify', action='store_true', help='Read-only validation of current documents')
     args = cli.parse_args()
     validating = args.clean or args.verify or args.autofix

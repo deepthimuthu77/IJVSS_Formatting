@@ -70,3 +70,53 @@ class Autofix(unittest.TestCase):
             self.assertFalse(process(review,'either',True))
             self.assertEqual(paper.read_bytes(),before)
             self.assertEqual(validate(current(review),'either')[0],0)
+
+
+class JournalItalics(unittest.TestCase):
+    def test_confidence(self):
+        from check import journal_span
+        for name in ['IEEE Access','Journal of Vehicle Studies','Int. J. Vehicle Structures & Systems']:
+            s = f'A. Rao. 2024. Road safety, {name}, 16(2), 10-20.'
+            a,b = journal_span(s)
+            self.assertEqual(s[a:b],name)
+        for text in ['Road safety, J. Testing, 16(2), 10-20.',
+                     'Road safety, IEEE Access, 16.',
+                     'IEEE Access, 16(2), 10-20.',
+                     'IEEE Access in practice, Unknown, 16(2), 10-20.',
+                     'Conference report, IEEE Access, 16(2), 10-20.']:
+            self.assertIsNone(journal_span('A. Rao. 2024. '+text))
+
+    def test_split_runs_and_manual_review(self):
+        from autofix import fix
+        from check import entries
+        with TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            root = Path(tmp)
+            paper = root/'sample.docx'
+            write_doc(paper,',')
+            with ZipFile(paper) as z:
+                parts = {k:z.read(k) for k in z.namelist()}
+            for name in ['IEEE','Unknown']:
+                parts_xml = parts[DOC].decode().replace('Road safety, ',f'Road safety, {name} ')
+                parts_xml = parts_xml.replace('Vehicle Studies','Access')
+                with ZipFile(paper,'w') as z:
+                    for k,v in parts.items():
+                        z.writestr(k,parts_xml if k==DOC else v)
+                out = root/(name+'.docx')
+                fix(paper,out,'either')
+                s,flags = next(entries(out))
+                a = s.index(name)
+                b = s.index(', 16')
+                self.assertEqual(s,f'A. Rao. 2024. Road safety, {name} Access, 16(2), 10-20.')
+                self.assertFalse(any(flags[:a]+flags[b:]))
+                if name=='IEEE':
+                    self.assertTrue(all(flags[a:b]))
+                    again = root/'again.docx'
+                    fix(out,again,'either')
+                    self.assertEqual(list(entries(again)),list(entries(out)))
+                else:
+                    self.assertFalse(flags[a])
+                    review = create(paper)
+                    self.assertTrue(process(review,'either',True))
+                    with ZipFile(current(review)) as z:
+                        self.assertIn(b'commentReference',z.read(DOC))
+                        self.assertIn(b'highlight',z.read(DOC))

@@ -19,7 +19,7 @@ def explain(msg, text, start, end):
     if msg.startswith('Review missing journal'):
         return 'Check this reference against the source and supply the journal name if missing.'
     if msg == 'Check journal italics':
-        return 'This part of the journal name appears upright. Select it and apply italics.'
+        return 'This text may be part of the journal name. Confirm the full name and italicise only the journal, leaving the article title and volume upright.'
     if msg == 'Review italics in article title':
         return 'The article title contains italics. Remove them unless the term requires special formatting.'
     if msg == 'Review missing separator before link':
