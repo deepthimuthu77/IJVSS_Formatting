@@ -1,21 +1,47 @@
 # IJVSS reference checker
 
-Local Python prototype for reviewing Word manuscripts. Uses the standard library. Run from this directory with Python 3. Tested on Python 3.15.
+I built this to save time checking italics, commas and full stops in the references section of IJVSS papers. It highlights the parts that need attention and adds a comment in Word explaining what to check.
 
-| Command | Purpose |
-|---|---|
-| `python3 highlight.py` | Create numbered Word copies with comments in reviews/ |
-| `python3 highlight.py --autofix` | Apply conservative punctuation fixes and annotate remaining findings |
-| `python3 highlight.py --verify` | Check current copies without writing files |
-| `python3 highlight.py --clean` | Strip checker annotations and validate the latest working copies |
-| `python3 -m unittest` | Run the automated tests |
+## How I use it
 
-Supply a folder or DOCX path to limit the scope. Review files in needs_review/ before running cleanup. Autofix retains warnings for manual inspection. Cleanup allows warnings alone to pass into cleaned/. Verification exits with 2 for unresolved errors and 1 for processing failures.
+I put the `.docx` files in the same folder as `highlight.py` and run this from that folder.
 
-The checker expects a standalone References heading and one entry per paragraph. It uses direct italics and provisional journal rules. Confirm editorial decisions before publication. Manuscripts and generated outputs are ignored by Git.
+```bash
+python3 highlight.py
+```
 
-## History
+Each paper gets its own folder inside `reviews/`. Running the command again creates a numbered copy. The original paper stays untouched.
 
-Version control began after the first working prototype. Commits marked “Reconstructed” group the work by milestone using the available source and development record. Their timestamps reflect repository creation. Intermediate snapshots approximate the earlier implementations.
+For a single paper, I use `python3 highlight.py paper.docx`.
 
-Run `git log --oneline --reverse` to see the milestones.
+## Fixing and reviewing references
+
+To fix common punctuation errors across all the papers, I run
+
+```bash
+python3 highlight.py --autofix
+```
+
+For example, it changes `et al., 2024.` to `et al. 2024.` when it can identify the author list and year. I still check journal italics, book chapters and punctuation around DOI links myself.
+
+I open the copies in `needs_review/`, go through the Word comments and save my edits. Then I check what's left without changing any files.
+
+```bash
+python3 highlight.py --verify
+```
+
+Once I've reviewed the warnings, I run
+
+```bash
+python3 highlight.py --clean
+```
+
+This removes the checker's comments and highlights and checks the references again. Papers with errors go back to `needs_review/` with fresh comments. The rest go to `cleaned/`, even if they still have warnings.
+
+## A few things to keep in mind
+
+- Python 3 is all you need. I tested it with Python 3.15.
+- Keep the References heading on its own line and each reference in a separate paragraph.
+- The checker reads italics applied directly in Word. It can miss italics inherited from a style.
+- By default, it accepts a comma or a full stop after the article title. Use `--title comma` or `--title period` to check for one consistently.
+- Run `python3 -m unittest` to run the tests.
