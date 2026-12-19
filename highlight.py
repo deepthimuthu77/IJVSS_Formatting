@@ -123,15 +123,135 @@ def annotate(path, out, title, count_issue=None):
         print(out, len(rows),'references')
 
 
+def location(path):
+    root = path.absolute().parent
+    if root.parent.name == 'reviews':
+        root = root.parent.parent
+    elif root.name in ('cleaned','needs_review'):
+        root = root.parent
+    stem = re.sub(r'-(?:clean|pending)(?:-\d+)?$', '', path.stem)
+    return root, stem
+
+
+def current(review):
+    root, stem = location(review)
+    candidates = [review]
+    for directory, tag in [('needs_review','pending'), ('cleaned','clean')]:
+        folder = root / directory
+        if folder.exists():
+            pattern = re.compile(re.escape(stem)+'-'+tag+r'(?:-\d+)?\.docx')
+            candidates.extend(p for p in folder.iterdir() if pattern.fullmatch(p.name))
+    return max(candidates,key=lambda p:p.stat().st_mtime_ns)
+
+
+def validate(path, title, draft=None):
+    root, stem = location(path)
+    original = root / (re.sub(r'-review(?:-\d+)?$', '', stem)+'.docx')
+    rows = list(entries(draft or path))
+    if not rows:
+        raise ValueError('No references found')
+    errors = warnings = 0
+    count_issue = None
+    if original.is_file() and original != path.absolute():
+        expected = len(list(entries(original)))
+        if expected != len(rows):
+            count_issue = f'Reference count changed from {expected} to {len(rows)}'
+            print(count_issue)
+            errors += 1
+    for number,(s,flags) in enumerate(rows,1):
+        for msg in check(s,flags,title):
+            warning = msg.startswith(('Review source','Review journal','Review title','Review italics'))
+            errors += int(not warning)
+            warnings += int(warning)
+            print(f'  [{number}] {"Warning" if warning else "Error"} — {msg}')
+    status = 'NEEDS REVIEW' if errors else 'WARNINGS ONLY' if warnings else 'PASSED'
+    print(f'{path.name} — {status} ({len(rows)} references, {errors} errors, {warnings} warnings)')
+    return errors, count_issue
+
+
+def available(folder,stem):
+    folder.mkdir(parents=True,exist_ok=True)
+    path = folder / (stem+'.docx')
+    n = 1
+    while path.exists():
+        n += 1
+        path = folder / f'{stem}-{n}.docx'
+    return path
+
+
+def process(path,title):
+    root,stem = location(path)
+    with TemporaryDirectory() as tmp:
+        draft = Path(tmp)/'draft.docx'
+        clean(path,draft)
+        if list(entries(draft)) != list(entries(path)):
+            raise ValueError('Cleanup changed reference text or italics')
+        errors, count_issue = validate(path,title,draft)
+        pending = errors
+        if pending:
+            result = Path(tmp)/'annotated.docx'
+            if result == draft:
+                result = Path(tmp)/'new.docx'
+            annotate(draft,result,title,count_issue)
+            out = available(root/'needs_review',stem+'-pending')
+        else:
+            result = draft
+            out = available(root/'cleaned',stem+'-clean')
+        with result.open('rb') as source, out.open('xb') as target:
+            copyfileobj(source,target)
+        print('Saved',out)
+        if path.parent.name in ('cleaned','needs_review') and (path.parent != out.parent or pending):
+            archive = available(path.parent/'history',path.stem)
+            path.rename(archive)
+        return pending
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('source',type=Path,nargs='?',default=Path.cwd())
+    cli.add_argument('source', type=Path, nargs='?', default=Path.cwd(),
+                     help='Word file or folder (default: current directory)')
+    cli.add_argument('--title', choices=['either','comma','period'], default='either')
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument('--clean', action='store_true', help='Validate and route reviews to cleaned/ or needs_review/')
+    mode.add_argument('--verify', action='store_true', help='Read-only validation of current documents')
     args = cli.parse_args()
-    papers = args.source.glob('*.docx') if args.source.is_dir() else [args.source]
-    for p in papers:
-        if not p.name.startswith('~$'):
-            create(p)
+    validating = args.clean or args.verify
+    if validating and args.source.is_dir() and args.source.name in ('cleaned','needs_review'):
+        papers = sorted(p for p in args.source.glob('*.docx') if not p.name.startswith(('~$','.')))
+    elif validating and args.source.is_dir() and ((args.source/'reviews').is_dir() or args.source.name=='reviews'):
+        papers = [current(p) for p in latest_reviews(args.source)]
+    elif args.clean and args.source.is_dir():
+        cli.error('No reviews folder found')
+    elif args.source.is_dir():
+        papers = sorted(p for p in args.source.iterdir()
+                        if p.is_file() and p.suffix.lower() == '.docx'
+                        and not p.name.startswith(('~$', '.'))
+                        and not re.search(r'-review(?:-\d+)?(?:-clean(?:-\d+)?)?$', p.stem, re.I))
+        if not papers:
+            cli.error(f'No Word manuscripts found in {args.source}')
+    else:
+        papers = [args.source]
+
+    if not papers:
+        cli.error('No matching documents found')
+    pending = 0
+    failed = 0
+    for paper in papers:
+        try:
+            if args.clean:
+                pending += bool(process(paper,args.title))
+            elif args.verify:
+                pending += bool(validate(paper,args.title)[0])
+            else:
+                create(paper, args.title)
+        except Exception as exc:
+            failed += 1
+            print(f'{paper}: {type(exc).__name__}: {exc}', file=sys.stderr)
+    print(f'{len(papers)-failed} of {len(papers)} papers processed, {failed} failed')
+    if validating:
+        print(f'{pending} need review')
+    return 1 if failed else 2 if args.verify and pending else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
