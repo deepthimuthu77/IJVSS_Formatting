@@ -54,3 +54,22 @@ class CrossrefTests(unittest.TestCase):
             self.assertEqual(verify(parsed, db, fetch)['status'], 'review')
         finally:
             db.close()
+
+    def test_simple_bibliographic_query_fallback(self):
+        text = 'A. Rao. 2024. Road safety, Unknown Journal, 16, 10-20.'
+        parsed = parse_reference(text, [False]*len(text))
+        db = sqlite3.connect(':memory:')
+        calls = []
+        def fetch(request, timeout):
+            calls.append(request.full_url)
+            return Response(json.dumps({'message': {'items': [{
+                'DOI': '10.1234/road', 'title': ['Road safety'],
+                'published': {'date-parts': [[2024]]}
+            }]}}).encode())
+        try:
+            result = verify(parsed, db, fetch)
+            self.assertTrue(calls)
+            self.assertIn('query.bibliographic=', calls[0])
+            self.assertEqual(result['status'], 'verified')
+        finally:
+            db.close()

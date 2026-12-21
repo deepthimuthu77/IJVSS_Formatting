@@ -84,17 +84,30 @@ def verify(parsed, connection, fetch=urlopen):
             candidates = [work]
         else:
             title = fields.get('title', {}).get('text')
-            if not title:
-                result['reasons'].append('Title boundary needs review before DOI search')
+            # Prefer the parsed title, but fall back to Crossref's simple
+            # bibliographic text query for incomplete or unusual references.
+            query = title or parsed.get('text', '')
+            query = re.sub(r'https?://\S+|\b10\.\d{4,9}/\S+', '', query).strip()
+            if not query:
+                result['reasons'].append('No searchable bibliographic text')
                 return result
-            params = urlencode({'query.title': title, 'rows': 5})
-            response = cached_request(connection, 'title:'+normal(title),
+            query_kind = 'title' if title else 'bibliographic'
+            params = urlencode({'query.bibliographic': query, 'rows': 5})
+            response = cached_request(connection, query_kind+':'+normal(query),
                                       API+'?'+params, fetch)
             candidates = response.get('items', [])
     except (HTTPError, URLError, TimeoutError, ValueError, KeyError) as error:
         result['reasons'].append('Crossref lookup unavailable: '+type(error).__name__)
         return result
-    scored = sorted(((evaluate(parsed, work), work) for work in candidates),
+    def score_candidate(work):
+        if not fields.get('title') and parsed.get('text'):
+            # Simple-text fallback: require a matching year and a usable DOI;
+            # the full citation was already sent to Crossref for ranking.
+            year = fields.get('year', {}).get('text')
+            return (1.0, [] if not year or work_year(work) in (None, int(year))
+                    else ['Publication year differs'])
+        return evaluate(parsed, work)
+    scored = sorted(((score_candidate(work), work) for work in candidates),
                     key=lambda pair: pair[0][0], reverse=True)
     if not scored:
         result['reasons'].append('No Crossref candidate found')
@@ -130,19 +143,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
     parser.add_argument('--cache', type=Path, default=Path('crossref_cache.sqlite3'))
+    parser.add_argument('--fill-doi', action='store_true', help='Write high-confidence missing DOI matches to JSONL')
+    parser.add_argument('--output', type=Path, default=Path('data/doi_suggestions.jsonl'))
     args = parser.parse_args()
     paths = sorted(args.source.glob('*.docx')) if args.source.is_dir() else [args.source]
     connection = sqlite3.connect(args.cache)
+    suggestions = []
     try:
         for path in paths:
             if path.name.startswith('~$') or '-review' in path.stem:
                 continue
             for number, (text, italics) in enumerate(entries(path), 1):
                 parsed = parse_reference(text, italics)
-                print(json.dumps({'document': path.name, 'reference': number,
-                                  **verify(parsed, connection)}, ensure_ascii=False))
+                result = verify(parsed, connection)
+                record = {'document': path.name, 'reference': number, **result}
+                if args.fill_doi:
+                    if not parsed['fields'].get('doi') and result.get('status') == 'verified' and result.get('doi'):
+                        suggestions.append(record)
+                else:
+                    print(json.dumps(record, ensure_ascii=False))
     finally:
         connection.close()
+    if args.fill_doi:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        with args.output.open('w', encoding='utf8') as output:
+            for record in suggestions:
+                output.write(json.dumps(record, ensure_ascii=False)+'\n')
+        print(f'Wrote {len(suggestions)} high-confidence DOI suggestions to {args.output}')
 
 
 if __name__ == '__main__':
