@@ -59,4 +59,22 @@ def validate_reference(text, italics, separator=None):
         results.append(Finding('DOI_LOOKUP', 'warning', None, None,
                                'No DOI found. Verify through Crossref before adding one.',
                                None, 'yellow'))
+    # IJVSS author policy: do not insert a serial comma before the final "and".
+    year = re.search(r'\b(?:19|20)\d{2}\b', text)
+    author_end = year.start() if year else min(len(text), 220)
+    author_text = text[:author_end]
+    serial = re.search(r',\s+and\s+', author_text, re.I)
+    if serial:
+        results.append(Finding('AUTHOR_SERIAL_COMMA', 'error', serial.start(), serial.end(),
+                               'Comma present before and in author list',
+                               'Remove the comma before and', 'yellow'))
+    # Volume/issue and article-number tokens have a strict abbreviated form.
+    if re.search(r'\bvol(?:ume)?\.?\s*\d+|\bno\.?\s*\d+', text, re.I):
+        results.append(Finding('VOLUME_ISSUE_FORMAT', 'error', None, None,
+                               'Incorrect volume and issue format',
+                               'Use numeric format: volume(issue), volume, or volume(issue), article', 'yellow'))
+    if re.search(r'\bArt\.?\s*no\.?\s*\d+', text, re.I):
+        results.append(Finding('ARTICLE_NUMBER_FORMAT', 'error', None, None,
+                               'Incorrect article number format',
+                               'Use the article number as digits only', 'yellow'))
     return results

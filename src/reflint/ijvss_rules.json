@@ -5,6 +5,12 @@
   "author_policy": "preserve_available",
   "missing_issue": "omit",
   "page_priority": "pages_over_isbn",
+  "numeric_volume_formats": [
+    "volume(issue), article",
+    "volume, article",
+    "volume(issue)",
+    "volume"
+  ],
   "types": {
     "journal": {"italic_field": "journal", "include_article_number": false},
     "article": {"italic_field": "journal", "include_article_number": true},

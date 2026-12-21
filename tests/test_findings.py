@@ -25,3 +25,19 @@ class StructuredFindings(unittest.TestCase):
         doi = next(f for f in findings if f.rule_id == 'DOI_LOOKUP')
         self.assertIsNone(doi.start)
         self.assertEqual(doi.severity, 'warning')
+
+    def test_serial_comma_is_flagged(self):
+        text = 'A. Rao, B. Das, and C. Lee. 2024. Safety, IEEE Access, vol. 16, pp. 10-20.'
+        findings = validate_reference(text, [False]*len(text))
+        finding = next(f for f in findings if f.rule_id == 'AUTHOR_SERIAL_COMMA')
+        self.assertEqual(finding.suggestion, 'Remove the comma before and')
+
+    def test_volume_issue_without_separator_is_flagged(self):
+        text = 'A. Rao. 2024. Safety, IEEE Access, vol. 16 no. 2, pp. 10-20.'
+        findings = validate_reference(text, [False]*len(text))
+        self.assertTrue(any(f.rule_id == 'VOLUME_ISSUE_FORMAT' for f in findings))
+
+    def test_article_number_without_period_is_flagged(self):
+        text = 'A. Rao. 2024. Safety, IEEE Access, vol. 16, Art no. 1234.'
+        findings = validate_reference(text, [False]*len(text))
+        self.assertTrue(any(f.rule_id == 'ARTICLE_NUMBER_FORMAT' for f in findings))
