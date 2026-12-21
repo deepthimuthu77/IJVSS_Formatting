@@ -1,0 +1,56 @@
+import io
+import json
+import sqlite3
+import unittest
+from urllib.error import URLError
+
+from crossref_verify import verify
+from reference_parser import parse_reference
+
+
+class Response(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
+class CrossrefTests(unittest.TestCase):
+    def test_article_number_and_cache(self):
+        text = 'A. Rao. 2024. Road safety, IEEE Access, vol. 16, Art. no. 1234. https://doi.org/10.1234/road.'
+        parsed = parse_reference(text, [False]*len(text))
+        calls = []
+        def fetch(request, timeout):
+            calls.append(request.full_url)
+            return Response(json.dumps({'message': {
+                'DOI': '10.1234/road', 'title': ['Road safety'],
+                'published': {'date-parts': [[2024]]},
+                'container-title': ['IEEE Access'],
+                'article-number': '1234'
+            }}).encode())
+        db = sqlite3.connect(':memory:')
+        try:
+            result = verify(parsed, db, fetch)
+            self.assertEqual(result['status'], 'verified')
+            self.assertEqual(result['locator_type'], 'article_number')
+            self.assertEqual(verify(parsed, db, fetch), result)
+        finally:
+            db.close()
+        self.assertEqual(len(calls), 1)
+
+    def test_network_and_metadata_mismatch(self):
+        text = 'A. Rao. 2024. Road safety, IEEE Access, 16(2), 10-20.'
+        parsed = parse_reference(text, [False]*len(text))
+        db = sqlite3.connect(':memory:')
+        try:
+            unavailable = verify(parsed, db, lambda *args, **kwargs: (_ for _ in ()).throw(URLError('offline')))
+            self.assertEqual(unavailable['status'], 'review')
+            def fetch(request, timeout):
+                return Response(json.dumps({'message': {'items': [{
+                    'DOI': '10.1234/unrelated', 'title': ['Unrelated title'],
+                    'published': {'date-parts': [[2020]]}
+                }]}}).encode())
+            self.assertEqual(verify(parsed, db, fetch)['status'], 'review')
+        finally:
+            db.close()

@@ -11,4 +11,5 @@ __pycache__/
 .venv/
 .env
 .DS_Store
+*.sqlite3
 .github/modernize/.runtime/

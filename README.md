@@ -1,5 +1,17 @@
 # IJVSS reference checker
 
+To verify DOI and article-number candidates against Crossref, run
+
+```bash
+python3 crossref_verify.py "paper.docx"
+```
+
+The command prints one JSON result per reference. Verified matches include an
+HTTPS DOI link and, when possible, a locator type. Uncertain matches remain
+marked for review. Crossref responses are stored in a local
+`crossref_cache.sqlite3` file, which Git ignores. This step sends extracted
+bibliographic search text to Crossref when no DOI exists.
+
 To extract reference fields from all manuscripts in a folder, run
 
 ```bash
