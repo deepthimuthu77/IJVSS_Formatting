@@ -15,5 +15,33 @@
   "verification": {
     "article_number_requires_metadata": true,
     "missing_doi": "lookup_or_flag"
-  }
+  },
+  "error_categories": [
+    "Incorrect volume and issue format",
+    "Incorrect article number format",
+    "Comma present before and in author list",
+    "Incorrect author name format",
+    "Incorrect author order",
+    "Incorrect et al. usage",
+    "Missing publication year",
+    "Incorrect publication year format",
+    "Missing paper title",
+    "Incorrect paper title punctuation",
+    "Missing journal or publisher name",
+    "Incorrect journal name format",
+    "Journal name not italicized",
+    "Book or thesis title not italicized",
+    "Conference name not italicized",
+    "Incorrect page range format",
+    "Missing page range or article number",
+    "ISBN retained when page range is available",
+    "Incorrect DOI format",
+    "Missing DOI",
+    "Invalid DOI",
+    "Incorrect separator between reference fields",
+    "Missing full stop at end of reference",
+    "Incorrect reference type",
+    "Unverified article number",
+    "Unverified journal or volume metadata"
+  ]
 }
