@@ -1,5 +1,31 @@
 # RefLint IJVSS reference checker
 
+## Word add-in preview
+
+The `addin/` folder contains a Word task pane. It scans the open document's
+References section and shows reference types, findings, counts, and suggestions.
+Filter the list by errors or warnings, or select **Go to reference** to find the
+corresponding paragraph in Word. If the document changes, scan again before
+navigating. Findings with exact text locations show the affected excerpt.
+This first live scan reads paragraph text; italics are checked by the existing
+DOCX workflow, not by the task pane yet.
+
+Create and trust a local development certificate for `localhost`, then start
+the HTTPS server from the repository root. For example, with `mkcert` installed:
+
+```bash
+mkdir -p addin/certs
+mkcert -install
+mkcert -cert-file addin/certs/localhost.pem -key-file addin/certs/localhost-key.pem localhost 127.0.0.1
+PYTHONPATH=src python3 -m reflint.addin_api --cert addin/certs/localhost.pem --key addin/certs/localhost-key.pem
+```
+
+Open `https://localhost:8765/health` and confirm the browser trusts the local
+server. The task pane is served from `https://localhost:8765/taskpane.html`.
+Sideload `addin/manifest.xml` in Word, open a manuscript, and select
+**Scan References**. The add-in expects a standalone References heading and one
+reference per paragraph. The task pane is read-only in this version.
+
 The repository is organized into `src/reflint` for application code, `tests` for automated tests, `manuscripts/originals` for source Word files, `outputs` for review copies, and `data` for local training data.
 
 Run commands from the repository root with `PYTHONPATH=src`.
@@ -94,3 +120,29 @@ This removes the checker's comments and highlights and checks the references aga
 - The checker reads italics applied directly in Word. It can miss italics inherited from a style.
 - By default, it accepts a comma or a full stop after the article title. Use `--title comma` or `--title period` to check for one consistently.
 - Run `PYTHONPATH=src python3 -m unittest discover -s tests` to run the tests.
+
+## Netlify plus Render deployment
+
+Publish `addin/` as a Netlify site and deploy `render.yaml` as the Render web
+service. After Render gives you an API URL, set it in `addin/config.js` as
+`window.REFLINT_API_BASE`, then set the Netlify URL in `addin/manifest.xml` for
+`SourceLocation`, `IconUrl`, and `SupportUrl`. Upload the updated manifest once
+in Word for the web. Render terminates HTTPS and passes its `PORT` to the Python
+API; the service runs with `--no-tls` behind that proxy.
+
+## Logistic Regression model
+
+Install the optional ML dependencies in the project virtual environment and
+train the reference-type classifier:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+PYTHONPATH=src .venv/bin/python -m reflint.train_logistic \
+  data/suggested_labels.jsonl \
+  --model data/reference_type_logistic.joblib
+```
+
+The training command prints accuracy, macro F1, class names, and a confusion
+matrix. The model is a fallback for uncertain reference-type detection; the
+deterministic IJVSS rules remain the source of formatting decisions.

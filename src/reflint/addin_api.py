@@ -1,0 +1,131 @@
+"""Local HTTPS server for the Word task pane."""
+import argparse
+import json
+import ssl
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .findings import validate_reference
+from .reference_parser import parse_reference
+
+ASSETS = Path(__file__).resolve().parents[2] / 'addin'
+MAX_BODY = 2_000_000
+
+
+def scan(paragraphs):
+    if not isinstance(paragraphs, list) or len(paragraphs) > 5000:
+        raise ValueError('Expected an array of document paragraphs (maximum 5000).')
+    import re
+    heading = next((i for i, p in enumerate(paragraphs)
+                    if re.fullmatch(r'\s*(?:\d+[.)]?\s*)?references\s*[:.]?\s*',
+                                    p.get('text', '') if isinstance(p, dict) else p, re.I)), None)
+    if heading is None:
+        raise ValueError('No standalone References heading was found.')
+    results = []
+    for index in range(heading + 1, len(paragraphs)):
+        value = paragraphs[index]
+        if isinstance(value, dict):
+            text_value, supplied_flags = value.get('text'), value.get('italics')
+        else:
+            text_value, supplied_flags = value, None
+        if not isinstance(text_value, str):
+            raise ValueError('Every paragraph must be text.')
+        text = text_value.strip()
+        if not text:
+            continue
+        if re.match(r'^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b', text, re.I):
+            break
+        flags = list(supplied_flags) if isinstance(supplied_flags, list) and len(supplied_flags) == len(text) else [False] * len(text)
+        parsed = parse_reference(text, flags)
+        findings = [f.to_dict() for f in validate_reference(text, flags)
+                    if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
+        results.append({'paragraph_index': index, 'reference_number': len(results) + 1,
+                        'text': text, 'reference_type': parsed['reference_type'],
+                        'findings': findings})
+    if not results:
+        raise ValueError('No reference paragraphs were found after the heading.')
+    return {'references': results, 'summary': {
+        'references': len(results),
+        'errors': sum(f['severity'] == 'error' for r in results for f in r['findings']),
+        'warnings': sum(f['severity'] == 'warning' for r in results for f in r['findings'])}}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _json(self, code, payload):
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        origin = self.headers.get('Origin')
+        if origin:
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        route = urlparse(self.path).path
+        assets = {'/': ('taskpane.html', 'text/html; charset=utf-8'),
+                  '/taskpane.html': ('taskpane.html', 'text/html; charset=utf-8'),
+                  '/taskpane.js': ('taskpane.js', 'text/javascript; charset=utf-8'),
+                  '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
+                  '/style.css': ('style.css', 'text/css; charset=utf-8'),
+                  '/icon.svg': ('icon.svg', 'image/svg+xml')}
+        if route == '/health':
+            return self._json(200, {'status': 'ok'})
+        if route not in assets:
+            return self._json(404, {'error': 'Not found'})
+        name, mime = assets[route]
+        content = (ASSETS / name).read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type', mime)
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def do_POST(self):
+        if urlparse(self.path).path != '/scan':
+            return self._json(404, {'error': 'Not found'})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if length <= 0 or length > MAX_BODY:
+                return self._json(413, {'error': 'Document payload is empty or too large.'})
+            payload = json.loads(self.rfile.read(length))
+            return self._json(200, scan(payload.get('paragraphs')))
+        except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+            return self._json(400, {'error': str(exc)})
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
+        self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.end_headers()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cert', type=Path)
+    parser.add_argument('--key', type=Path)
+    parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8765')))
+    parser.add_argument('--host', default=os.environ.get('HOST', '127.0.0.1'))
+    parser.add_argument('--no-tls', action='store_true', help='Run plain HTTP behind a managed HTTPS proxy')
+    args = parser.parse_args()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    scheme = 'http'
+    if not args.no_tls:
+        if not args.cert or not args.key:
+            parser.error('--cert and --key are required unless --no-tls is used')
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(args.cert, args.key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        scheme = 'https'
+    print(f'RefLint add-in server: {scheme}://{args.host}:{args.port}', flush=True)
+    server.serve_forever()
+
+
+if __name__ == '__main__':
+    main()

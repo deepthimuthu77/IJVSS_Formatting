@@ -10,7 +10,7 @@ W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
 LINK = re.compile(r'https?://|\bdoi\s*:|\b10\.\d{4,9}/', re.I)
 VOLUME = re.compile(r'\b(?:vol(?:ume)?\.?|vl)\s*[-–]?\s*(?=\d)|\b(?=\d+,\s*$)|\b(?=\d+\s*(?:\(\d+\)|[, ]+\s*\d+[-–]))', re.I)
-END = re.compile(r'(?:appendi[xc]|acknowledg|author biographies|ijvss authors|supplement|declarations|funding|conflict of interest)', re.I)
+END = re.compile(r'(?:appendi[xc]|acknowledg|author biographies|ijvss authors|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)', re.I)
 
 
 def read_paragraph(p):
@@ -54,6 +54,43 @@ JOURNALS = {
     'Progress in Materials Science', 'Progress in Energy and Combustion Science',
     'Materials Science and Engineering: R: Reports',
 }
+
+# Common abbreviated container names found in the IJVSS manuscripts. These are
+# boundary aliases; the citation text is preserved and not silently expanded.
+JOURNALS.update({
+    'Chemical Engg. J.', 'Chemical Engg. Journal', 'Composites Part B: Engg.',
+    'Materials Science and Engg.: R: Reports', 'J Materials Science',
+    'ENGG. Mech. Engg.', 'Discover Mech. Engg.',
+    'J. Materials Science: Materials in Energy', 'J. Vinyl and Additive Technology',
+    'Int. J. Interact. Des. & Manuf.', 'Struct. Infrastruct. Engg.',
+    'J Composite Materials', 'Indian J. Sci. &Tech.',
+    'Int. Res. J. Multidiscip. Scope', 'Acta Mech. Sin.', 'JOM',
+    'Microsystem Technologies', 'Biomedical Materials & Devices',
+    'Nano-Micro Lett.', 'Nano Res.', 'SN Appl. Sci.', 'Crit. Rev. Biotechnol.',
+    'J. Drug Target.', 'Micromachines', 'Polym. Compos.', 'J. Bio Tribo-Corros.',
+    'Appl. Spectrosc. Rev.', 'Polym. Bull.', 'Innov. Infrastruct. Solut.',
+    'Discover Nano', 'Adv. Compos. Mater.', 'Sci. China Technol. Sci.',
+    'J. Thermal Sci. & Engg. Apps.', 'Int. J. Vehicle Structures & Systems'
+})
+
+JOURNAL_ABBREVIATIONS = {
+    'Chemical Engineering Journal': 'Chemical Engg. J.',
+    'Journal of Materials Science': 'J. Materials Science',
+    'International Journal of Vehicle Structures and Systems': 'Int. J. Vehicle Structures & Systems',
+    'Nano-Micro Letters': 'Nano-Micro Lett.',
+    'Materials Science and Engineering: R: Reports': 'Materials Science and Engg.: R: Reports',
+    'Composites Part B: Engineering': 'Composites Part B: Engg.',
+    'Journal of Vinyl and Additive Technology': 'J. Vinyl and Additive Technology',
+    'Structural and Infrastructure Engineering': 'Struct. Infrastruct. Engg.',
+    'Journal of Composite Materials': 'J Composite Materials',
+    'Applied Spectroscopy Reviews': 'Appl. Spectrosc. Rev.',
+    'Polymer Bulletin': 'Polym. Bull.',
+    'Polymer Composites': 'Polym. Compos.',
+    'Critical Reviews in Biotechnology': 'Crit. Rev. Biotechnol.',
+    'Journal of Drug Targeting': 'J. Drug Target.',
+    'Micromachines': 'Micromachines',
+}
+JOURNALS.update(JOURNAL_ABBREVIATIONS.values())
 
 
 def journal_span(s):

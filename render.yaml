@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: reflint-api
+    runtime: python
+    buildCommand: ""
+    startCommand: "PYTHONPATH=src python3 -m reflint.addin_api --host 0.0.0.0 --no-tls"
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"

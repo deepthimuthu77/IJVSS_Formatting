@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RefLint</title><link rel="stylesheet" href="/style.css">
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="/config.js"></script>
+<script defer src="/taskpane.js"></script></head>
+<body><main><h1>RefLint</h1><p>IJVSS reference review</p>
+<button id="scan" disabled>Scan References</button><p id="status" role="status">Opening Word…</p>
+<section id="summary" aria-live="polite"></section>
+<label for="filter">Show</label> <select id="filter"><option value="all">All references</option><option value="errors">With errors</option><option value="warnings">With warnings</option><option value="clear">No findings</option></select>
+<ol id="results"></ol>
+</main></body></html>

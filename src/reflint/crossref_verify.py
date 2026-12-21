@@ -25,6 +25,11 @@ def clean_doi(text):
     return text.strip().strip('.,').translate({ord(c): None for c in INVISIBLE})
 
 
+def normalize_reference_text(text):
+    """Remove invisible Word characters that split DOI URLs."""
+    return text.translate({ord(c): None for c in INVISIBLE})
+
+
 def cached_request(connection, key, url, fetch=urlopen):
     connection.execute('CREATE TABLE IF NOT EXISTS crossref_cache '
                        '(key TEXT PRIMARY KEY, response TEXT NOT NULL, fetched_at INTEGER NOT NULL)')
@@ -170,7 +175,8 @@ def main():
                 continue
             for number, (text, italics) in enumerate(entries(path), 1):
                 scanned += 1
-                parsed = parse_reference(text, italics)
+                normalized = normalize_reference_text(text)
+                parsed = parse_reference(normalized, italics[:len(normalized)])
                 result = verify(parsed, connection)
                 record = {'document': path.name, 'reference': number, **result}
                 if args.fill_doi:

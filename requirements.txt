@@ -1,0 +1,3 @@
+# RefLint currently uses Python's standard library for the API server.
+scikit-learn>=1.4,<2
+joblib>=1.3,<2

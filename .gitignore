@@ -10,6 +10,7 @@ __pycache__/
 *.py[cod]
 .venv/
 .env
+addin/certs/
 .DS_Store
 *.sqlite3
 data/*.jsonl
