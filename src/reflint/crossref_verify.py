@@ -69,6 +69,19 @@ def evaluate(parsed, work):
     containers = work.get('container-title') or []
     if journal and containers and normal(journal) != normal(containers[0]):
         reasons.append('Journal name differs or is abbreviated')
+    authors = normal(fields.get('authors', {}).get('text', ''))
+    metadata_authors = ' '.join(normal(a.get('family','')) for a in work.get('author', []))
+    if authors and metadata_authors:
+        supplied_names = set(re.findall(r'\b[a-z]{2,}\b', authors))
+        crossref_names = set(re.findall(r'\b[a-z]{2,}\b', metadata_authors))
+        overlap = len(supplied_names & crossref_names) / max(1, len(supplied_names))
+        if overlap < .4:
+            reasons.append('Author list differs from Crossref metadata')
+        similarity = similarity * .8 + overlap * .2
+    volume = fields.get('volume', {}).get('text')
+    metadata_volume = str(work.get('volume', ''))
+    if volume and metadata_volume and volume != metadata_volume:
+        reasons.append('Volume differs from Crossref metadata')
     return similarity, reasons
 
 
