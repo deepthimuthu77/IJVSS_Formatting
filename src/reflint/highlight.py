@@ -1,15 +1,15 @@
 """Create a separate Word review copy without changing reference text."""
-from autofix import fix
-from findings import RULES, validate_reference
-from rules import title_separator
-from word_notes import Notes, clean, explain, save
+from .autofix import fix
+from .findings import RULES, validate_reference
+from .rules import title_separator
+from .word_notes import Notes, clean, explain, save
 import re
 import sys
 from tempfile import TemporaryDirectory
 from shutil import copyfileobj
 from xml.dom import minidom
 from itertools import groupby
-from check import W, entries, check, Path, argparse, zipfile
+from .check import W, entries, check, Path, argparse, zipfile
 
 NS = W[1:-1]
 
@@ -143,6 +143,8 @@ def location(path):
         root = root.parent.parent
     elif root.name in ('cleaned','needs_review'):
         root = root.parent
+    elif root.name == 'originals' and root.parent.name == 'manuscripts':
+        root = root.parent.parent / 'outputs'
     stem = re.sub(r'-(?:clean|pending)(?:-\d+)?$', '', path.stem)
     return root, stem
 

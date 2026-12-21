@@ -10,8 +10,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from check import entries
-from reference_parser import parse_reference
+from .check import entries
+from .reference_parser import parse_reference
 
 API = 'https://api.crossref.org/works'
 INVISIBLE = '\u200b\u200c\u200d\ufeff'

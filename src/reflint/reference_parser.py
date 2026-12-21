@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from check import YEAR, entries, journal_span
+from .check import YEAR, entries, journal_span
 
 
 def parse_reference(text, italics):

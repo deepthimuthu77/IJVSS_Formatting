@@ -1,5 +1,5 @@
 import unittest
-from reference_parser import parse_reference
+from reflint.reference_parser import parse_reference
 
 
 class ReferenceParserTests(unittest.TestCase):

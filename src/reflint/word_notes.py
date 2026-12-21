@@ -2,7 +2,7 @@
 from xml.dom import minidom
 from pathlib import Path
 import zipfile
-from check import W
+from .check import W
 
 NS = W[1:-1]
 AUTHOR = 'IJVSS Checker'

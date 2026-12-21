@@ -1,7 +1,7 @@
 import unittest
 
-from findings import validate_reference
-from rules import RULES, title_separator
+from reflint.findings import validate_reference
+from reflint.rules import RULES, title_separator
 
 
 class StructuredFindings(unittest.TestCase):

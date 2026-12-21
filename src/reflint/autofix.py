@@ -3,8 +3,8 @@ import re
 import zipfile
 from xml.dom import minidom
 
-from check import W, YEAR, LINK, check, entries, journal_span
-from word_notes import DOC, save
+from .check import W, YEAR, LINK, check, entries, journal_span
+from .word_notes import DOC, save
 
 NS = W[1:-1]
 

@@ -1,8 +1,8 @@
 """Structured results for the existing reference checker."""
 from dataclasses import asdict, dataclass
 import re
-from check import check
-from rules import RULES, title_separator
+from .check import check
+from .rules import RULES, title_separator
 
 
 @dataclass(frozen=True)

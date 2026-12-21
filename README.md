@@ -1,9 +1,25 @@
-# IJVSS reference checker
+# RefLint IJVSS reference checker
+
+The repository is organized into `src/reflint` for application code, `tests` for automated tests, `manuscripts/originals` for source Word files, `outputs` for review copies, and `data` for local training data.
+
+Run commands from the repository root with `PYTHONPATH=src`.
+
+To create the first editorial review dataset, run:
+
+```bash
+PYTHONPATH=src python3 -m reflint.training_dataset manuscripts/originals
+```
+
+This writes one JSONL record per reference to
+`data/training_examples.jsonl`. Records include candidate fields, text offsets,
+italic flags, duplicate groups and empty editor labels. Reviewers can fill
+`editor_label`, `error_categories` and `corrected_reference` after checking
+the reference against the approved templates.
 
 To verify DOI and article-number candidates against Crossref, run
 
 ```bash
-python3 crossref_verify.py "paper.docx"
+PYTHONPATH=src python3 -m reflint.crossref_verify "manuscripts/originals/paper.docx"
 ```
 
 The command prints one JSON result per reference. Verified matches include an
@@ -15,7 +31,7 @@ bibliographic search text to Crossref when no DOI exists.
 To extract reference fields from all manuscripts in a folder, run
 
 ```bash
-python3 reference_parser.py .
+PYTHONPATH=src python3 -m reflint.reference_parser manuscripts/originals
 ```
 
 You can also supply a single Word file. The JSON output includes candidate reference
@@ -28,7 +44,7 @@ The approved reference policies are recorded in `ijvss_rules.json`.
 To inspect findings for one document as JSON, run
 
 ```bash
-python3 highlight.py --findings-json "paper.docx"
+PYTHONPATH=src python3 -m reflint.highlight --findings-json "manuscripts/originals/paper.docx"
 ```
 
 Each finding includes a rule ID, severity, reference text offsets, message and suggested action. Offsets are relative to the trimmed reference text and may be null when manual review is needed. DOI lookup and verification of article numbers still require metadata integration.
@@ -37,22 +53,22 @@ I built this to save time checking italics, commas and full stops in the referen
 
 ## How I use it
 
-I put the `.docx` files in the same folder as `highlight.py` and run this from that folder.
+I put source `.docx` files in `manuscripts/originals`.
 
 ```bash
-python3 highlight.py
+PYTHONPATH=src python3 -m reflint.highlight manuscripts/originals
 ```
 
 Each paper gets its own folder inside `reviews/`. Running the command again creates a numbered copy. The original paper stays untouched.
 
-For a single paper, I use `python3 highlight.py paper.docx`.
+For a single paper, I use `PYTHONPATH=src python3 -m reflint.highlight "manuscripts/originals/paper.docx"`.
 
 ## Fixing and reviewing references
 
 To fix common punctuation errors and italicise journal names across all the papers, I run
 
 ```bash
-python3 highlight.py --autofix
+PYTHONPATH=src python3 -m reflint.highlight --autofix manuscripts/originals
 ```
 
 For example, it changes `et al., 2024.` to `et al. 2024.` when it can identify the author list and year. It also italicises names like `IEEE Access` when the surrounding title, volume and page range or article number make the boundaries clear. It checks a small list of journal names and recognises common “Journal of” titles. I still review unfamiliar abbreviations, book chapters and punctuation around DOI links myself.
@@ -60,13 +76,13 @@ For example, it changes `et al., 2024.` to `et al. 2024.` when it can identify t
 I open the copies in `needs_review/`, go through the Word comments and save my edits. Then I check what's left without changing any files.
 
 ```bash
-python3 highlight.py --verify
+PYTHONPATH=src python3 -m reflint.highlight --verify outputs/needs_review
 ```
 
 Once I've reviewed the warnings, I run
 
 ```bash
-python3 highlight.py --clean
+PYTHONPATH=src python3 -m reflint.highlight --clean outputs/needs_review
 ```
 
 This removes the checker's comments and highlights and checks the references again. Papers with errors go back to `needs_review/` with fresh comments. The rest go to `cleaned/`, even if they still have warnings.
@@ -77,4 +93,4 @@ This removes the checker's comments and highlights and checks the references aga
 - Keep the References heading on its own line and each reference in a separate paragraph.
 - The checker reads italics applied directly in Word. It can miss italics inherited from a style.
 - By default, it accepts a comma or a full stop after the article title. Use `--title comma` or `--title period` to check for one consistently.
-- Run `python3 -m unittest` to run the tests.
+- Run `PYTHONPATH=src python3 -m unittest discover -s tests` to run the tests.

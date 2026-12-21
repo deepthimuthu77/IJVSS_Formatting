@@ -4,8 +4,8 @@ from pathlib import Path
 from zipfile import ZipFile
 from contextlib import redirect_stdout
 from io import StringIO
-from highlight import create, current, process, validate
-from word_notes import COMMENTS, DOC, NS
+from reflint.highlight import create, current, process, validate
+from reflint.word_notes import COMMENTS, DOC, NS
 from xml.etree import ElementTree as ET
 
 
@@ -47,7 +47,7 @@ class Validation(unittest.TestCase):
 
 class Autofix(unittest.TestCase):
     def test_safe_and_uncertain(self):
-        from autofix import corrections
+        from reflint.autofix import corrections
         def apply(s):
             edits = corrections(s,[False]*len(s),'either')
             return ''.join(edits.get(i,c) for i,c in enumerate(s))
@@ -74,7 +74,7 @@ class Autofix(unittest.TestCase):
 
 class JournalItalics(unittest.TestCase):
     def test_confidence(self):
-        from check import journal_span
+        from reflint.check import journal_span
         for name in ['IEEE Access','Journal of Vehicle Studies','Int. J. Vehicle Structures & Systems']:
             s = f'A. Rao. 2024. Road safety, {name}, 16(2), 10-20.'
             a,b = journal_span(s)
@@ -87,8 +87,8 @@ class JournalItalics(unittest.TestCase):
             self.assertIsNone(journal_span('A. Rao. 2024. '+text))
 
     def test_split_runs_and_manual_review(self):
-        from autofix import fix
-        from check import entries
+        from reflint.autofix import fix
+        from reflint.check import entries
         with TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
             root = Path(tmp)
             paper = root/'sample.docx'
