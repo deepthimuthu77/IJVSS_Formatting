@@ -24,7 +24,9 @@ def corrections(s, flags, title):
     edits = {}
     for a,b,_,msg in marks:
         char = s[a]
-        if msg == 'Expected full stop before year':
+        if msg == 'Comma present before and in author list':
+            edits[a] = ''
+        elif msg == 'Expected full stop before year':
             if authors.endswith('et al.,'):
                 edits[a] = ''
             elif char in ',;' and authors[-2:-1].isalpha():

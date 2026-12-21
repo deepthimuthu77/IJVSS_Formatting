@@ -120,7 +120,8 @@ def annotate(path, out, title, count_issue=None):
                     a,b = anchor.span() if anchor else (0,len(s.split()[0]))
                     merged.append((a,b,'yellow',issue))
             for finding in validate_reference(s, flags, title):
-                if finding.rule_id.startswith('DOI_'):
+                if finding.rule_id.startswith('DOI_') or finding.rule_id in {
+                        'AUTHOR_SERIAL_COMMA', 'VOLUME_ISSUE_FORMAT', 'ARTICLE_NUMBER_FORMAT'}:
                     if finding.start is None:
                         year = re.search(r'\b(?:19|20)\d{2}\b', s)
                         a,b = year.span() if year else (0,len(s.split()[0]))
