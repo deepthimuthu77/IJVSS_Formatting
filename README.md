@@ -1,5 +1,17 @@
 # IJVSS reference checker
 
+To extract reference fields from all manuscripts in a folder, run
+
+```bash
+python3 reference_parser.py .
+```
+
+You can also supply a single Word file. The JSON output includes candidate reference
+types, field text, original character offsets and italic flags. Single numeric
+locators remain ambiguous until metadata confirms whether they are pages or article
+numbers. Conference locations and book/thesis boundaries may need review.
+Extracted fields carry an unverified status until bibliographic checks are available.
+
 The approved reference policies are recorded in `ijvss_rules.json`.
 To inspect findings for one document as JSON, run
 
