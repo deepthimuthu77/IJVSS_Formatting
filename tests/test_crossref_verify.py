@@ -73,3 +73,25 @@ class CrossrefTests(unittest.TestCase):
             self.assertEqual(result['status'], 'verified')
         finally:
             db.close()
+
+    def test_batch_stats_distinguish_cache_hits_and_new_queries(self):
+        text = 'A. Rao. 2024. Road safety, IEEE Access, vol. 16, Art. no. 1234. https://doi.org/10.1234/road.'
+        parsed = parse_reference(text, [False]*len(text))
+        db = sqlite3.connect(':memory:')
+        calls = []
+        stats = {'cache_hits': 0, 'new_queries': 0}
+        def fetch(request, timeout):
+            calls.append(request.full_url)
+            return Response(json.dumps({'message': {
+                'DOI': '10.1234/road', 'title': ['Road safety'],
+                'published': {'date-parts': [[2024]]},
+                'container-title': ['IEEE Access'], 'article-number': '1234'
+            }}).encode())
+        try:
+            verify(parsed, db, fetch, stats=stats)
+            verify(parsed, db, fetch, stats=stats)
+            self.assertEqual(stats['new_queries'], 1)
+            self.assertEqual(stats['cache_hits'], 1)
+            self.assertEqual(len(calls), 1)
+        finally:
+            db.close()
