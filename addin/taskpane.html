@@ -4,9 +4,9 @@
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="/config.js"></script>
 <script defer src="/taskpane.js"></script></head>
-<body><main><h1>RefLint</h1><p>IJVSS reference review</p>
-<button id="scan" disabled>Scan References</button><p id="status" role="status">Opening Word…</p>
+<body><main><header><div class="brand"><img src="/icon.svg" alt=""><div><h1>RefLint</h1><p>IJVSS reference review</p></div></div><span class="version">Prototype</span></header>
+<button id="scan" class="primary" disabled>Scan References</button><p id="status" role="status">Opening Word…</p>
 <section id="summary" aria-live="polite"></section>
-<label for="filter">Show</label> <select id="filter"><option value="all">All references</option><option value="errors">With errors</option><option value="warnings">With warnings</option><option value="clear">No findings</option></select>
+<div class="toolbar"><label for="filter">Show</label><select id="filter"><option value="all">All references</option><option value="errors">With errors</option><option value="warnings">With warnings</option><option value="clear">No findings</option></select></div>
 <ol id="results"></ol>
 </main></body></html>

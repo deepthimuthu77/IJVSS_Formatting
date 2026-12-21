@@ -49,9 +49,10 @@ def parse_reference(text, italics):
     kind = 'unknown'
     boundary = None
     conference = re.search(r'\b(?:Proc\.|Proceedings|(?:\d+(?:st|nd|rd|th)\s+)?Int\. Conf\.)', core, re.I)
+    book_chapter = re.search(r'\b(?:in\s+(?:the\s+)?(?:handbook|book)\b|handbook\s+of\b)', core, re.I)
     if re.search(r'\b(?:thesis|dissertation|Ph\.?D\.?)\b', core, re.I):
         kind = 'thesis'
-    elif re.search(r'\b(?:Springer|ISBN|Eds?\.)', core, re.I):
+    elif book_chapter or re.search(r'\b(?:Springer|ISBN|Eds?\.)', core, re.I):
         kind = 'book'
     elif conference:
         kind = 'conference'

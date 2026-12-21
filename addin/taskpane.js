@@ -80,16 +80,17 @@ button.addEventListener('click', async () => {
   try {
     const paragraphs = await Word.run(async context => {
       const collection = context.document.body.paragraphs;
-      collection.load('items');
+      collection.load('items/text');
       await context.sync();
       const ranges = collection.items.map(p => {
         const range = p.getRange();
         range.load('text');
         const words = range.getTextRanges([' '], false);
         words.load('items/text');
-        words.items.forEach(word => word.font.load('italic'));
         return {range, words};
       });
+      await context.sync();
+      ranges.forEach(({words}) => words.items.forEach(word => word.font.load('italic')));
       await context.sync();
       return collection.items.map((p, index) => {
         const text = p.text;
@@ -112,7 +113,7 @@ button.addEventListener('click', async () => {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
-    summary.textContent = `${data.summary.references} references · ${data.summary.errors} errors · ${data.summary.warnings} warnings`;
+    summary.innerHTML = `<div class="stat"><strong>${data.summary.references}</strong><span>References</span></div><div class="stat error-card"><strong>${data.summary.errors}</strong><span>Errors</span></div><div class="stat warning-card"><strong>${data.summary.warnings}</strong><span>Warnings</span></div>`;
     lastScan = data;
     render();
     statusLine.textContent = 'Scan complete.';

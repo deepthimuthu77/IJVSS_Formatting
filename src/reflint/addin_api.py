@@ -18,11 +18,20 @@ def scan(paragraphs):
     if not isinstance(paragraphs, list) or len(paragraphs) > 5000:
         raise ValueError('Expected an array of document paragraphs (maximum 5000).')
     import re
-    heading = next((i for i, p in enumerate(paragraphs)
-                    if re.fullmatch(r'\s*(?:\d+[.)]?\s*)?references\s*[:.]?\s*',
-                                    p.get('text', '') if isinstance(p, dict) else p, re.I)), None)
+    def paragraph_text(value):
+        return value.get('text', '') if isinstance(value, dict) else value
+
+    def is_references_heading(value):
+        text = paragraph_text(value)
+        if not isinstance(text, str):
+            return False
+        normalized = re.sub(r'[\u00a0\t\r\n]+', ' ', text).strip()
+        normalized = re.sub(r'^\s*(?:\d+[.)]?|[IVXLC]+[.)]?)\s*', '', normalized, flags=re.I)
+        return bool(re.fullmatch(r'references(?:\s*[:.]?\s*(?:\(\s*\d+\s*\)|\d+)?)?', normalized, re.I))
+
+    heading = next((i for i, p in enumerate(paragraphs) if is_references_heading(p)), None)
     if heading is None:
-        raise ValueError('No standalone References heading was found.')
+        raise ValueError('No References heading was found. Add a standalone paragraph named References, References:, or References (n).')
     results = []
     for index in range(heading + 1, len(paragraphs)):
         value = paragraphs[index]

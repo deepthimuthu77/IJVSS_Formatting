@@ -130,6 +130,10 @@ def check(s, flags, separator='either', marks=None):
     link = LINK.search(s)
     core = s[:link.start()].rstrip() if link else s
     year = YEAR.search(core)
+    # A chapter citation such as "Title. in Handbook of ..." is a book
+    # reference, not an unknown journal citation.
+    if year and re.search(r'\b(?:in\s+(?:the\s+)?(?:handbook|book)\b|handbook\s+of\b)', core, re.I):
+        return []
     if not year or 'springer' in core.lower() or re.search(r'\b(?:thesis|proceedings)\b|\beds?\.|[.,]\s+in\s+[A-Z]',core,re.I):
         return ['Review source type or year']
     issues = []

@@ -27,6 +27,13 @@ class ReferenceParserTests(unittest.TestCase):
         self.assertEqual(thesis['reference_type'], 'thesis')
         self.assertTrue(thesis['review_reasons'])
 
+    def test_handbook_chapter_is_book(self):
+        chapter = self.parse(
+            'P. Kalakonda. 2026. Nanomaterials and nanocomposites for aerospace applications. '
+            'in Handbook of Nanomaterials and Nanocomposites for Energy and Environmental Applications, '
+            '1-24, https://doi.org/10.1007/978-3-030-11155-7_257-1')
+        self.assertEqual(chapter['reference_type'], 'book')
+
     def test_unknown_year_and_alignment(self):
         self.assertEqual(self.parse('No year or author')['reference_type'], 'unknown')
         with self.assertRaises(ValueError):
