@@ -1,0 +1,19 @@
+{
+  "version": "1",
+  "title_separator": ",",
+  "doi_prefix": "https://doi.org/",
+  "author_policy": "preserve_available",
+  "missing_issue": "omit",
+  "page_priority": "pages_over_isbn",
+  "types": {
+    "journal": {"italic_field": "journal", "include_article_number": false},
+    "article": {"italic_field": "journal", "include_article_number": true},
+    "conference": {"italic_field": "conference", "include_article_number": false},
+    "book": {"italic_field": "title", "include_article_number": false},
+    "thesis": {"italic_field": "title", "include_article_number": false}
+  },
+  "verification": {
+    "article_number_requires_metadata": true,
+    "missing_doi": "lookup_or_flag"
+  }
+}

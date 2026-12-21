@@ -36,7 +36,7 @@ class Validation(unittest.TestCase):
             pending = current(review)
             self.assertEqual(pending.parent,root/'needs_review')
             with ZipFile(pending) as z:
-                self.assertEqual(len(ET.fromstring(z.read(COMMENTS))),1)
+                self.assertEqual(len(ET.fromstring(z.read(COMMENTS))),2)
                 self.assertIn(b'w:highlight',z.read(DOC))
             write_doc(pending,'.')
             self.assertEqual(process(pending,'either'),0)

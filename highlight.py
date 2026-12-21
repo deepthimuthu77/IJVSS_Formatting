@@ -1,5 +1,7 @@
 """Create a separate Word review copy without changing reference text."""
 from autofix import fix
+from findings import RULES, validate_reference
+from rules import title_separator
 from word_notes import Notes, clean, explain, save
 import re
 import sys
@@ -117,6 +119,17 @@ def annotate(path, out, title, count_issue=None):
                     anchor = re.search(r'\b(?:19|20)\d{2}\b',s)
                     a,b = anchor.span() if anchor else (0,len(s.split()[0]))
                     merged.append((a,b,'yellow',issue))
+            for finding in validate_reference(s, flags, title):
+                if finding.rule_id.startswith('DOI_'):
+                    if finding.start is None:
+                        year = re.search(r'\b(?:19|20)\d{2}\b', s)
+                        a,b = year.span() if year else (0,len(s.split()[0]))
+                    else:
+                        a,b = finding.start,finding.end
+                    message = finding.message
+                    if finding.suggestion:
+                        message += ' Suggested format: ' + finding.suggestion
+                    merged.append((a,b,'yellow',message))
             paint(doc,paragraphs[index],s,merged,notes)
         save(src,out,notes.parts)
     assert list(entries(out)) == [row[1:] for row in rows]
@@ -160,8 +173,9 @@ def validate(path, title, draft=None):
             print(count_issue)
             errors += 1
     for number,(s,flags) in enumerate(rows,1):
-        for msg in check(s,flags,title):
-            warning = msg.startswith(('Review source','Review journal','Review title','Review italics'))
+        for finding in validate_reference(s,flags,title):
+            msg = finding.message
+            warning = finding.severity == 'warning'
             errors += int(not warning)
             warnings += int(warning)
             print(f'  [{number}] {"Warning" if warning else "Error"} — {msg}')
@@ -215,12 +229,23 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('source', type=Path, nargs='?', default=Path.cwd(),
                      help='Word file or folder (default: current directory)')
-    cli.add_argument('--title', choices=['either','comma','period'], default='either')
+    cli.add_argument('--title', choices=['either','comma','period'], default=title_separator())
+    cli.add_argument('--findings-json', action='store_true', help='Print structured findings for a Word file')
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument('--clean', action='store_true', help='Validate and route reviews to cleaned/ or needs_review/')
     mode.add_argument('--autofix', action='store_true', help='Fix punctuation and italicise confidently identified journals')
     mode.add_argument('--verify', action='store_true', help='Read-only validation of current documents')
     args = cli.parse_args()
+    if args.findings_json:
+        import json
+        if not args.source.is_file():
+            cli.error('--findings-json requires a Word file')
+        print(json.dumps([
+            {'reference': number, 'text': s,
+             'findings': [f.to_dict() for f in validate_reference(s, flags, args.title)]}
+            for number, (s, flags) in enumerate(entries(args.source), 1)
+        ], ensure_ascii=False, indent=2))
+        return 0
     validating = args.clean or args.verify or args.autofix
     if args.autofix and args.source.is_dir() and args.source.name not in ('reviews','cleaned','needs_review'):
         reviews = {p.parent.name: current(p) for p in latest_reviews(args.source)}

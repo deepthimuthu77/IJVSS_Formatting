@@ -1,5 +1,14 @@
 # IJVSS reference checker
 
+The approved reference policies are recorded in `ijvss_rules.json`.
+To inspect findings for one document as JSON, run
+
+```bash
+python3 highlight.py --findings-json "paper.docx"
+```
+
+Each finding includes a rule ID, severity, reference text offsets, message and suggested action. Offsets are relative to the trimmed reference text and may be null when manual review is needed. DOI lookup and verification of article numbers still require metadata integration.
+
 I built this to save time checking italics, commas and full stops in the references section of IJVSS papers. It highlights the parts that need attention and adds a comment in Word explaining what to check.
 
 ## How I use it

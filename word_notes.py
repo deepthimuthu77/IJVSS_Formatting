@@ -14,6 +14,8 @@ REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comme
 
 
 def explain(msg, text, start, end):
+    if msg.startswith(('DOI must use', 'No DOI found')):
+        return msg
     if msg.startswith('Reference count'):
         return msg + '. Check for omitted or extra references against the manuscript.'
     if msg.startswith('Review missing journal'):
