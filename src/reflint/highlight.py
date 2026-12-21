@@ -5,11 +5,14 @@ from .rules import title_separator
 from .word_notes import Notes, clean, explain, save
 import re
 import sys
+import sqlite3
 from tempfile import TemporaryDirectory
 from shutil import copyfileobj
 from xml.dom import minidom
 from itertools import groupby
 from .check import W, entries, check, Path, argparse, zipfile
+from .reference_parser import parse_reference
+from .crossref_verify import verify as crossref_verify
 
 NS = W[1:-1]
 
@@ -116,21 +119,41 @@ def annotate(path, out, title, count_issue=None):
                 merged.append((a,b,color,msg))
             for issue in issues:
                 if not any(issue.startswith(m[3]) for m in marks):
-                    anchor = re.search(r'\b(?:19|20)\d{2}\b',s)
+                    if re.search(r'\b(?:proc\.?|proceedings)\b', s, re.I):
+                        anchor = re.search(r'\b(?:proc\.?|proceedings)\b[^,.;]*', s, re.I)
+                    elif issue.startswith('Review journal and volume'):
+                        anchor = re.search(r'\b(?:vol(?:ume)?\.?\s*)?\d+(?:\(\d+\))?(?:\s*,\s*(?:no\.?\s*)?\d+)?', s, re.I)
+                    elif 'title' in issue.lower():
+                        year = re.search(r'\b(?:19|20)\d{2}\b', s)
+                        anchor = re.search(r'(?<=\. ).+?(?=,\s+[A-Z])', s[year.end()+1:] if year else s)
+                    else:
+                        anchor = re.search(r'\b(?:19|20)\d{2}\b',s)
                     a,b = anchor.span() if anchor else (0,len(s.split()[0]))
+                    if anchor and 'title' in issue.lower() and year:
+                        a += year.end()+1; b += year.end()+1
                     merged.append((a,b,'yellow',issue))
             for finding in validate_reference(s, flags, title):
                 if finding.rule_id.startswith('DOI_') or finding.rule_id in {
                         'AUTHOR_SERIAL_COMMA', 'VOLUME_ISSUE_FORMAT', 'ARTICLE_NUMBER_FORMAT'}:
                     if finding.start is None:
-                        year = re.search(r'\b(?:19|20)\d{2}\b', s)
-                        a,b = year.span() if year else (0,len(s.split()[0]))
+                        # Keep missing-DOI comments non-invasive: anchor them to the
+                        # first author token without highlighting the publication year.
+                        a,b = 0, min(len(s), max(1, len(s.split()[0])))
                     else:
                         a,b = finding.start,finding.end
+                        # A DOI is often stored as a multi-run Word hyperlink. Paint
+                        # the complete visible URL rather than only its DOI suffix.
+                        if finding.rule_id == 'DOI_HTTPS':
+                            base = max(0, a-20)
+                            link = re.search(r'https?://[^\s]+', s[base:])
+                            if link:
+                                a = base + link.start()
+                                b = base + link.end()
                     message = finding.message
                     if finding.suggestion:
                         message += ' Suggested format: ' + finding.suggestion
-                    merged.append((a,b,'yellow',message))
+                    color = 'yellow' if finding.start is not None else None
+                    merged.append((a,b,color,message))
             paint(doc,paragraphs[index],s,merged,notes)
         save(src,out,notes.parts)
     assert list(entries(out)) == [row[1:] for row in rows]
@@ -161,13 +184,14 @@ def current(review):
     return max(candidates,key=lambda p:p.stat().st_mtime_ns)
 
 
-def validate(path, title, draft=None):
+def validate(path, title, draft=None, crossref=False):
     root, stem = location(path)
     original = root / (re.sub(r'-review(?:-\d+)?$', '', stem)+'.docx')
     rows = list(entries(draft or path))
     if not rows:
         raise ValueError('No references found')
     errors = warnings = 0
+    connection = sqlite3.connect(Path('data/crossref_cache.sqlite3')) if crossref else None
     count_issue = None
     if original.is_file() and original != path.absolute():
         expected = len(list(entries(original)))
@@ -182,6 +206,14 @@ def validate(path, title, draft=None):
             errors += int(not warning)
             warnings += int(warning)
             print(f'  [{number}] {"Warning" if warning else "Error"} — {msg}')
+        if connection:
+            result = crossref_verify(parse_reference(s, flags), connection)
+            if result['status'] != 'verified':
+                warnings += 1
+                reason = '; '.join(result.get('reasons', [])) or 'Crossref verification required'
+                print(f'  [{number}] Warning — Crossref: {reason}')
+    if connection:
+        connection.close()
     status = 'NEEDS REVIEW' if errors else 'WARNINGS ONLY' if warnings else 'PASSED'
     print(f'{path.name} — {status} ({len(rows)} references, {errors} errors, {warnings} warnings)')
     return errors, count_issue
@@ -197,7 +229,7 @@ def available(folder,stem):
     return path
 
 
-def process(path,title,autofix=False):
+def process(path,title,autofix=False,crossref=False):
     root,stem = location(path)
     with TemporaryDirectory() as tmp:
         draft = Path(tmp)/'draft.docx'
@@ -208,7 +240,7 @@ def process(path,title,autofix=False):
             fixed = Path(tmp)/'fixed.docx'
             fix(draft,fixed,title)
             draft = fixed
-        errors, count_issue = validate(path,title,draft)
+        errors, count_issue = validate(path,title,draft,crossref)
         pending = errors or (autofix and any(check(s,f,title) for s,f in entries(draft)))
         if pending:
             result = Path(tmp)/'annotated.docx'
@@ -234,6 +266,7 @@ def main():
                      help='Word file or folder (default: current directory)')
     cli.add_argument('--title', choices=['either','comma','period'], default=title_separator())
     cli.add_argument('--findings-json', action='store_true', help='Print structured findings for a Word file')
+    cli.add_argument('--crossref', action='store_true', help='Verify DOI and bibliographic metadata through Crossref')
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument('--clean', action='store_true', help='Validate and route reviews to cleaned/ or needs_review/')
     mode.add_argument('--autofix', action='store_true', help='Fix punctuation and italicise confidently identified journals')
@@ -284,9 +317,9 @@ def main():
                 if (args.autofix and paper.parent.name not in ('cleaned','needs_review')
                         and paper.parent.parent.name != 'reviews'):
                     paper = create(paper,args.title)
-                pending += bool(process(paper,args.title,args.autofix))
+                pending += bool(process(paper,args.title,args.autofix,args.crossref))
             elif args.verify:
-                pending += bool(validate(paper,args.title)[0])
+                pending += bool(validate(paper,args.title,crossref=args.crossref)[0])
             else:
                 create(paper, args.title)
         except Exception as exc:
