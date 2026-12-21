@@ -149,17 +149,22 @@ def main():
     paths = sorted(args.source.glob('*.docx')) if args.source.is_dir() else [args.source]
     connection = sqlite3.connect(args.cache)
     suggestions = []
+    scanned = 0
+    missing_doi = 0
     try:
         for path in paths:
             if path.name.startswith('~$') or '-review' in path.stem:
                 continue
             for number, (text, italics) in enumerate(entries(path), 1):
+                scanned += 1
                 parsed = parse_reference(text, italics)
                 result = verify(parsed, connection)
                 record = {'document': path.name, 'reference': number, **result}
                 if args.fill_doi:
-                    if not parsed['fields'].get('doi') and result.get('status') == 'verified' and result.get('doi'):
-                        suggestions.append(record)
+                    if not parsed['fields'].get('doi'):
+                        missing_doi += 1
+                        if result.get('status') == 'verified' and result.get('doi'):
+                            suggestions.append(record)
                 else:
                     print(json.dumps(record, ensure_ascii=False))
     finally:
@@ -169,7 +174,11 @@ def main():
         with args.output.open('w', encoding='utf8') as output:
             for record in suggestions:
                 output.write(json.dumps(record, ensure_ascii=False)+'\n')
-        print(f'Wrote {len(suggestions)} high-confidence DOI suggestions to {args.output}')
+        print(f'Scanned {scanned} references')
+        print(f'Missing DOI: {missing_doi}')
+        print(f'High-confidence DOI suggestions: {len(suggestions)}')
+        print(f'Unresolved missing DOI: {missing_doi-len(suggestions)}')
+        print(f'Wrote suggestions to {args.output}')
 
 
 if __name__ == '__main__':
