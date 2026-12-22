@@ -101,7 +101,7 @@ def word_italics_findings(text, observed, parsed):
     fields = parsed['fields']
     kind = parsed['reference_type']
     spans = []
-    if journal := journal_span(text):
+    if journal := journal_span(text) or parsed.get('reader_journal'):
         spans.append((*journal, True, 'JOURNAL_ITALICS', 'journal name'))
         if title := fields.get('title'):
             spans.append((title['start'], title['end'], False, 'TITLE_ITALICS', 'article title'))

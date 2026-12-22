@@ -5,14 +5,31 @@ from .autofix import corrections
 from .check import YEAR
 from .doi import find_doi
 from .findings import Finding, validate_reference, word_italics_findings
+from .general_parser import parse
 from .reconcile import literal_tail, surname_evidence
 from .reference_parser import parse_reference
 from .rules import RULES, title_separator
 
 
-def inspect_text(text, observed=None, doi_titles=None):
+def inspect_text(text, observed=None, doi_titles=None, *, reader=None):
+    reader = reader or parse(text)
     flags = [v is True for v in observed] if observed is not None else [False] * len(text)
     parsed = parse_reference(text, flags)
+    # Use the independent boundary only for a complete, unambiguous journal suffix.
+    spans = reader['spans']
+    token = find_doi(text)
+    body = text[:token.start].rstrip() if token else text
+    if (parsed['reference_type'] == 'unknown' and 'journal' not in parsed['fields']
+            and reader['kind'] == 'journal' and not reader['notes']
+            and {'authors', 'title', 'venue', 'volume', 'pages'} <= spans.keys()
+            and re.fullmatch(r'\d+-\d+', reader['fields']['pages'])
+            and (tail := literal_tail(body, reader['fields'])) and tail['anchored']):
+        parsed['reference_type'] = 'journal'
+        for name, target in [('title', 'title'), ('venue', 'journal')]:
+            lo, hi = spans[name]
+            parsed['fields'][target] = dict(text=text[lo:hi], start=lo, end=hi,
+                                            italics=flags[lo:hi], verified=False)
+        parsed['reader_journal'] = spans['venue']
     findings = [f.to_dict() for f in validate_reference(text, flags, doi_titles=doi_titles)
                 if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
     if observed is not None:
@@ -228,6 +245,12 @@ def glassbox(text, row, findings, edits, work=None):
                   confidence='high' if action in ('auto', 'preview') else 'unrated')
         if action == 'auto':
             op['edit'] = edits[start]
+            before, after = op['edit']['before'], op['edit']['after']
+            offset = start - text.index(before)
+            op['change'] = {'start': start, 'end': start + 1,
+                            'replacement': after[offset:offset + 1 + len(after) - len(before)]}
+        elif action == 'approve' and rule.endswith('_ITALICS'):
+            op['change'] = {'start': start, 'end': end, 'italic': rule != 'TITLE_ITALICS'}
         if replacement is not None:
             op['replacement'] = replacement
         operations.append(op)

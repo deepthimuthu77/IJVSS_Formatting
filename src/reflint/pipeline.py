@@ -1,4 +1,4 @@
-"""Optional local extraction with an independent lookup of the printed DOI."""
+"""Read printed fields, optionally compare GROBID, and verify printed DOIs."""
 import sqlite3
 import time
 import xml.etree.ElementTree as ET
@@ -10,9 +10,10 @@ from urllib.parse import quote
 
 from .crossref_verify import API, cached_request
 from .doi import find_doi
+from .general_parser import parse
 from .grobid import PORTS, extract
 from .operations import glassbox, inspect_text
-from .reconcile import reconcile
+from .reconcile import key, reconcile
 from .review_fields import review_fields
 from .title_search import assess, query_title, search
 
@@ -38,10 +39,59 @@ def lookup(doi, cache):
         return None
 
 
+def combine(text, reader, model, work):
+    """Fill gaps from print. Keep both readings visible when they disagree."""
+    printed = reader['fields']
+    fields = dict(model or {})
+    weak = any(note in reader['notes'] for note in ('competing boundaries', 'low boundary support'))
+    filled = []
+    for name in ('authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages'):
+        if not fields.get(name) and printed.get(name):
+            if model is not None and weak and name in ('title', 'venue'):
+                continue
+            fields[name] = printed[name]
+            filled.append(name)
+    fields.setdefault('authors', [])
+    row = reconcile(text, fields, work)
+    states = row['decisions']
+    row['reader'] = reader
+    row['grobid'] = model
+    row['from_print'] = filled
+    row['agreement'] = {}
+    for name, value in (model or {}).items():
+        if not value or not printed.get(name):
+            continue
+        if name == 'authors':
+            same = list(map(key, value)) == list(map(key, printed[name]))
+        elif name in ('year', 'volume', 'issue', 'pages', 'doi'):
+            same = value.casefold().replace('\u2013', '-') == printed[name].casefold()
+        else:
+            same = key(value) == key(printed[name])
+        row['agreement'][name] = same
+
+    def hold(message, *names):
+        if message not in row['review']:
+            row['review'].append(message)
+        for name in names:
+            states[name] = 'unresolved'
+            if row['applicability'].get(name) == 'optional':
+                row['applicability'][name] = 'unresolved'
+
+    if row['doi_status'] != 'matched':
+        agrees = row['agreement']
+        if (weak and not (agrees.get('title') and agrees.get('venue'))
+                or not weak and (agrees.get('title') is False or agrees.get('venue') is False)):
+            hold('Unconfirmed title and venue boundary', 'title', 'venue')
+    if ('fragmented DOI' in reader['notes'] or 'multiple DOI tokens' in reader['notes']
+            or (printed.get('doi') and not find_doi(text))):
+        hold('Check printed DOI boundaries', 'doi')
+    return row
+
+
 def review(texts, engine, cache, online=False, search_titles=False, *, italics=None, doi_titles=None):
-    if (not isinstance(engine, str) or engine not in PORTS
+    if (not isinstance(engine, str) or engine not in (*PORTS, 'local')
             or not isinstance(texts, list) or not 1 <= len(texts) <= 1000):
-        raise ValueError('Select crf or deep and supply 1 to 1000 references.')
+        raise ValueError('Select local, crf or deep and supply 1 to 1000 references.')
     if any(not isinstance(text, str) or not text.strip() for text in texts):
         raise ValueError('Each reference must contain text.')
     if italics is None:
@@ -54,31 +104,34 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
     pending = {}
     with ThreadPoolExecutor(max_workers=2) as pool:
         for text in texts:
+            reader = parse(text)
             token = find_doi(text)
             doi = token.identifier if token else None
-            if doi and find_doi(text[token.end:]):
+            if doi and (find_doi(text[token.end:]) or 'fragmented DOI' in reader['notes']
+                        or 'multiple DOI tokens' in reader['notes']):
                 doi = None
             if online and doi and doi not in pending:
                 pending[doi] = pool.submit(lookup, doi, cache)
             try:
-                fields = extract(text, engine)
+                fields = None if engine == 'local' else extract(text, engine)
             except (OSError, HTTPException, ET.ParseError) as exc:
                 raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
-                                      'or select rules only.') from exc
-            results.append((text, fields, doi))
-        rows = [reconcile(text, fields, pending[doi].result() if doi in pending else None)
-                for text, fields, doi in results]
+                                      'or select the local parser.') from exc
+            results.append((text, reader, fields, doi))
+        rows = [combine(text, reader, fields, pending[doi].result() if doi in pending else None)
+                for text, reader, fields, doi in results]
     if online and search_titles:
         searches = {}
         for text, row in zip(texts, rows):
             title = query_title(row)
-            if title and not find_doi(text):
+            if title and not find_doi(text) and row['decisions']['doi'] == 'no_doi':
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])
-    for (text, _, doi), row, observed in zip(results, rows, italics):
+    for (text, _, _, doi), row, observed in zip(results, rows, italics):
         work = pending[doi].result() if doi in pending else None
+        row['lookup_enabled'] = online
         row['review_fields'] = review_fields(text, row, work)
-        _, findings, edits = inspect_text(text, observed, doi_titles)
+        _, findings, edits = inspect_text(text, observed, doi_titles, reader=row['reader'])
         row['glassbox'] = glassbox(text, row, findings, edits, work)
     return rows

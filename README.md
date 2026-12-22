@@ -60,8 +60,14 @@ work.
 
 ### Optional GROBID extraction
 
-The Word pane starts with the existing rules and optional type classifier.
-For local field extraction, install Docker and choose a service in the
+The built-in parser reads the printed authors, date, title, source and
+numbered suffix. It keeps character positions and competing title boundaries.
+It works without Docker. With GROBID, the parser fills missing fields and
+reports the two readings separately. Conflicting boundaries stay in review
+unless resolved by independent evidence. The IJVSS checker controls edits.
+Only a printed DOI can trigger direct lookup. A fragmented DOI is held for review.
+
+For optional GROBID extraction, install Docker and choose a service in the
 repository root. Each command downloads a pinned image on first use.
 
 | Hardware preference | Installation and startup | Local port |
