@@ -15,6 +15,7 @@ from .crossref_verify import clean_doi
 from .reference_parser import parse_reference
 from .train_logistic import metadata_tokens
 from .proposals import propose
+from .pipeline import review
 from .autofix import corrections
 from .rules import title_separator
 
@@ -206,13 +207,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
-        if route not in ('/scan', '/proposals'):
+        if route not in ('/scan', '/proposals', '/extract'):
             return self._json(404, {'error': 'Not found'})
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if length <= 0 or length > MAX_BODY:
                 return self._json(413, {'error': 'Document payload is empty or too large.'})
             payload = json.loads(self.rfile.read(length))
+            if route == '/extract':
+                try:
+                    rows = review(payload.get('texts'), payload.get('engine'),
+                                  self.server.doi_cache, payload.get('online') is True)
+                except ConnectionError as exc:
+                    return self._json(503, {'error': str(exc)})
+                return self._json(200, {'results': rows})
             if route == '/scan':
                 return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
                                             self.server.doi_titles))

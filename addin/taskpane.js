@@ -1,4 +1,10 @@
 const button = document.getElementById('scan');
+const engine = document.getElementById('engine');
+const online = document.getElementById('online');
+engine.addEventListener('change', () => {
+  document.getElementById('online-option').hidden = !engine.value;
+  online.checked = false;
+});
 const statusLine = document.getElementById('status');
 const summary = document.getElementById('summary');
 const results = document.getElementById('results');
@@ -31,6 +37,7 @@ async function jumpToReference(ref) {
 
 function updateActions() {
   button.disabled = working;
+  engine.disabled = online.disabled = working;
   const marked = canMarkup && hasMarkup();
   const hasFindings = lastScan?.references.some(ref => ref.findings.length);
   markupTools.hidden = !canMarkup || (!marked && !hasFindings);
@@ -126,6 +133,7 @@ lookupButton.addEventListener('click', async () => {
 
 function matchesFilter(ref, category) {
   if (category === 'all') return true;
+  if (category === 'extraction') return Boolean(ref.extraction?.review.length);
   if (category === 'clear') return ref.findings.length === 0;
   return ref.findings.some(f => f.severity === category);
 }
@@ -134,8 +142,10 @@ function renderSummary() {
   document.getElementById('review-tools').hidden = !lastScan;
   summary.replaceChildren();
   if (!lastScan) return;
-  for (const [value, label] of [['all', 'All references'], ['error', 'With errors'],
-                                ['warning', 'With warnings'], ['clear', 'No findings']]) {
+  const filters = [['all', 'All references'], ['error', 'With errors'],
+                   ['warning', 'With warnings'], ['clear', 'No findings']];
+  if (lastScan.engine) filters.push(['extraction', 'Extraction and DOI review']);
+  for (const [value, label] of filters) {
     const count = lastScan.references.filter(ref => matchesFilter(ref, value)).length;
     const tile = document.createElement('button');
     tile.type = 'button';
@@ -184,6 +194,14 @@ function render() {
     const citation = document.createElement('p');
     citation.textContent = ref.text;
     details.append(title, citation);
+    if (ref.extraction) {
+      const extracted = document.createElement('p');
+      const {fields, doi_status} = ref.extraction;
+      const doiLabel = doi_status === 'no_doi' ? 'No DOI' : 'DOI ' + doi_status;
+      extracted.textContent = [lastScan.engine, fields.authors.join(', '), fields.title, fields.venue,
+        fields.year, fields.volume, fields.issue, fields.pages, doiLabel].filter(Boolean).join(' · ');
+      details.append(extracted);
+    }
     item.append(details, preview, jump);
     if (!ref.findings.length) {
       const clear = document.createElement('p'); clear.textContent = 'No findings in this scan.'; details.append(clear);
@@ -292,6 +310,30 @@ async function readReferences(context) {
   return paragraphs;
 }
 
+async function extractReferences(data) {
+  data.engine = engine.options[engine.selectedIndex].textContent;
+  for (let offset = 0; offset < data.references.length; offset += 20) {
+    const batch = data.references.slice(offset, offset + 20);
+    statusLine.textContent = `Extracting references ${offset + 1}–${offset + batch.length} of ${data.references.length}…`;
+    const response = await fetch(`${window.REFLINT_API_BASE || ''}/extract`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({engine: engine.value, online: online.checked, texts: batch.map(ref => ref.text)}),
+      signal: AbortSignal.timeout(240000)
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || 'Extraction failed');
+    if (payload.results.length !== batch.length) throw new Error('Incomplete extraction. Rescan the references.');
+    batch.forEach((ref, index) => {
+      ref.extraction = payload.results[index];
+      for (const message of ref.extraction.review) {
+        ref.findings.push({severity: 'warning', rule_id: 'EXTRACTION_REVIEW', message,
+          start: null, end: null, color: 'blue'});
+        data.summary.warnings++;
+      }
+    });
+  }
+}
+
 button.addEventListener('click', async () => {
   working = true;
   lastScan = null;
@@ -324,6 +366,11 @@ button.addEventListener('click', async () => {
       corrected++;
     }
     }
+    let extractionError;
+    if (engine.value) {
+      try { await extractReferences(data); }
+      catch (error) { extractionError = error.message; }
+    }
     lastScan = data;
     filter = data.summary.errors ? 'error' : data.summary.warnings ? 'warning' : 'all';
     button.textContent = 'Rescan references';
@@ -334,6 +381,12 @@ button.addEventListener('click', async () => {
       ? `Scan complete. ML suggested ${suggestions} reference type${suggestions === 1 ? '' : 's'} for review.`
       : 'Scan complete.';
     if (corrected) statusLine.textContent += ` Applied and rescanned ${corrected} punctuation corrections.`;
+    if (extractionError) {
+      statusLine.textContent += ` Extraction incomplete. ${extractionError}`;
+    } else if (data.engine) {
+      const pending = data.references.filter(ref => matchesFilter(ref, 'extraction')).length;
+      statusLine.textContent += ` ${pending} references need extraction or DOI review.`;
+    }
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;
   } finally {

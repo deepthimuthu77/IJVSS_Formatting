@@ -1,0 +1,7 @@
+services:
+  crf:
+    image: lfoppiano/grobid@sha256:232e927cebd8e1059bc530d58ee9143b3f65eff02a05d64e74aca813640ff9b3
+    ports: ["127.0.0.1:18070:8070"]
+  deep:
+    image: lfoppiano/grobid@sha256:ff89717b03b80da7fcb99c2d662c268c376a5ae8308748255806908856c92516
+    ports: ["127.0.0.1:18071:8070"]

@@ -58,6 +58,34 @@ and navigate to each affected reference. Uncheck automatic corrections for a
 read-only scan. If the ML model is unavailable, rule validation continues to
 work.
 
+### Optional GROBID extraction
+
+The Word pane starts with the existing rules and optional type classifier.
+For local field extraction, install Docker and choose a service in the
+repository root. Each command downloads a pinned image on first use.
+
+| Hardware preference | Installation and startup | Local port |
+| --- | --- | --- |
+| Lower memory | `docker compose up -d crf` | 18070 |
+| Higher extraction accuracy on CPU | `docker compose up -d deep` | 18071 |
+| Switch freely between both | `docker compose up -d crf deep` | Both |
+
+Choose **Reference extraction** in the pane before scanning. Changing the
+selection applies to the next scan. Both services run on the API host and
+neither requires a GPU. To release memory, use `docker compose stop crf`
+or `docker compose stop deep`. Changing the selection alone does not stop a
+container. If a selected service is down, the pane reports incomplete
+extraction and keeps the ordinary scan findings.
+
+Extraction reads the final reference text after the optional punctuation
+passes. The additional review is read-only. Clear the automatic punctuation
+checkbox for a read-only scan. If you enable **Check supplied DOIs**, RefLint
+looks up the printed identifiers in its cache and sends uncached identifiers
+to Crossref while GROBID parses the text. Without that option no online
+requests are made by extraction. References without a DOI use local rules.
+The separate **Find and verify DOIs** action can search by title or citation.
+An identity match does not certify IJVSS formatting or resolve every field.
+
 ## Local web interface
 
 The web interface will provide the same workflow without Word:

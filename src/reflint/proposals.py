@@ -15,6 +15,11 @@ def doi_proposal(row, cache_path):
     if not isinstance(row, dict) or not isinstance(row.get('text'), str) or not isinstance(row.get('paragraph_index'), int):
         raise ValueError('A scanned reference is missing its text or Word location.')
     text = row['text']
+    extraction = row.get('extraction') or {}
+    if extraction.get('doi_status') in ('conflict', 'uncertain') or (
+            'Multiple DOI candidates' in extraction.get('review', [])):
+        return {'reference_number': row['reference_number'], 'status': 'unresolved',
+                'reason': 'Resolve the DOI conflict or missing evidence before changing this DOI.'}
     found = find_doi(text)
     parsed = parse_reference(text, [False] * len(text))
     with closing(sqlite3.connect(cache_path, timeout=30)) as connection:

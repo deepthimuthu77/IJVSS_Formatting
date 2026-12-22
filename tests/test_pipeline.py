@@ -1,0 +1,83 @@
+import unittest
+from unittest.mock import patch
+
+from reflint.grobid import parse_tei
+from reflint.pipeline import review
+from reflint.proposals import doi_proposal
+from reflint.reconcile import reconcile
+
+
+TEXT = 'A. Rao. 2024. Road safety, IEEE Access, 12(2), 45-53.'
+DOI = '10.1234/example'
+CITED = TEXT + ' https://doi.org/' + DOI
+FIELDS = dict(authors=['Rao'], title='Road safety', venue='IEEE Access',
+              year='2024', volume='12', issue='2', pages='45-53')
+WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
+        'issued': {'date-parts': [[2024]]}, 'container-title': ['IEEE Access'],
+        'volume': '12', 'issue': '2', 'page': '45-53', 'type': 'journal-article'}
+
+
+class PipelineTests(unittest.TestCase):
+    def test_tei(self):
+        xml = """<biblStruct xmlns="urn:tei"><analytic><title>Road safety</title>
+        <author><surname>Rao</surname></author><idno type="DOI">10.1234/example</idno>
+        </analytic><monogr><title>IEEE Access</title><imprint><date when="2024-03"/>
+        <biblScope unit="volume">12</biblScope><biblScope unit="issue">2</biblScope>
+        <biblScope unit="page" from="45" to="53"/></imprint></monogr></biblStruct>"""
+        self.assertEqual(parse_tei(xml), dict(FIELDS, doi=DOI))
+
+    def test_boundary_recovery_does_not_mutate_input(self):
+        raw = dict(FIELDS, title='Road safety, IEEE', venue='Access', issue=None)
+        result = reconcile(CITED, raw, WORK)
+        self.assertEqual(result['fields'], dict(FIELDS, doi=DOI))
+        self.assertEqual(raw['venue'], 'Access')
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(CITED, result['fields'], WORK)['recovered_fields'])
+
+    def test_conflict_cannot_produce_a_doi_change(self):
+        other = dict(WORK, title=['The biology of moss'], author=[{'family': 'Smith'}])
+        result = reconcile(CITED, FIELDS, other)
+        self.assertEqual(result['doi_status'], 'conflict')
+        self.assertEqual(result['fields']['title'], FIELDS['title'])
+        row = dict(text=CITED, extraction=result, reference_number=1, paragraph_index=2)
+        self.assertEqual(doi_proposal(row, None)['status'], 'unresolved')
+
+    def test_incomplete_metadata_and_missing_year_need_review(self):
+        for work in (None, {'DOI': DOI}, dict(WORK, title=[]), dict(WORK, author=[])):
+            result = reconcile(CITED, FIELDS, work)
+            self.assertTrue(result['review'])
+            self.assertNotEqual(result['doi_status'], 'matched')
+        self.assertTrue(reconcile(CITED.replace('2024', ''), FIELDS, WORK)['review'])
+
+    def test_no_unprinted_volume_or_pages(self):
+        result = reconcile(CITED, FIELDS, dict(WORK, volume='55', page='48-99'))
+        self.assertEqual(result['fields']['volume'], '12')
+        self.assertIn('Check pages', result['review'])
+        self.assertIn('Check volume', result['review'])
+
+    @patch('reflint.pipeline.lookup', return_value=WORK)
+    @patch('reflint.pipeline.extract', return_value=FIELDS)
+    def test_offline_switch_and_duplicate_lookup(self, extract, lookup):
+        self.assertEqual(review([CITED], 'crf', None)[0]['doi_status'], 'unavailable')
+        extract.assert_called_once_with(CITED, 'crf')
+        local = review([TEXT, CITED + ' doi:10.1234/two'], 'deep', None, True)
+        self.assertEqual(local[0]['doi_status'], 'no_doi')
+        self.assertFalse(local[0]['review'])
+        self.assertIn('Multiple DOI candidates', local[1]['review'])
+        lookup.assert_not_called()
+        matches = review([CITED, CITED], 'deep', None, True)
+        lookup.assert_called_once_with(DOI, None)
+        extract.assert_called_with(CITED, 'deep')
+        self.assertEqual([r['doi_status'] for r in matches], ['matched', 'matched'])
+
+    def test_local_boundaries(self):
+        self.assertEqual(reconcile(TEXT, dict(FIELDS, volume=None))['fields']['volume'], '12')
+        self.assertTrue(reconcile(TEXT.replace('Rao', 'De Rao'), FIELDS)['review'])
+        self.assertTrue(reconcile(TEXT.replace('45-53', '12345'), FIELDS)['review'])
+
+    def test_unknown_and_unavailable_engines(self):
+        with self.assertRaises(ValueError):
+            review([TEXT], 'invalid', None)
+        with patch('reflint.pipeline.extract', side_effect=OSError):
+            with self.assertRaisesRegex(ConnectionError, 'unavailable'):
+                review([TEXT], 'deep', None)

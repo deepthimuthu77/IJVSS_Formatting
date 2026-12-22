@@ -1,0 +1,157 @@
+"""Read-only field reconciliation for GROBID, DOI metadata and local evidence."""
+import html
+import re
+import unicodedata
+from difflib import SequenceMatcher
+
+from .check import YEAR
+from .crossref_verify import work_year
+from .doi import find_doi
+
+
+def key(value):
+    return ''.join(c for c in unicodedata.normalize('NFKC', value or '').casefold()
+                   if c.isalnum())
+
+
+def ordered_names(names, text):
+    remaining = key(text)
+    for name in names:
+        if not key(name) or key(name) not in remaining:
+            return False
+        remaining = remaining.split(key(name), 1)[1]
+    return bool(names)
+
+
+def venue_matches(printed, published):
+    if not printed or not published:
+        return False
+    if key(printed) == key(published):
+        return True
+    if printed.lower().startswith('proc. ') and key(printed[6:]) == key(published):
+        return True
+    left, right = printed.split(), published.split()
+    return len(left) == len(right) and all(
+        key(a) == key(b) or ((a.endswith('.') or index == len(left) - 1)
+                             and len(key(a)) >= 2 and key(b).startswith(key(a)))
+        for index, (a, b) in enumerate(zip(left, right)))
+
+
+def author_prefix(body, names):
+    """Confirm complete surname spans after initials, in order, before the year or title."""
+    prefix = re.sub(r'^\s*\[?\d+\]?\s*', '', body)
+    for index, name in enumerate(names):
+        if index:
+            prefix = re.sub(r'^(?:,\s*(?:and\s+)?|\s+and\s+)', '', prefix)
+        match = re.match(r'(?:[^\W\d_]\.\s*)+' + re.escape(name) + r'(?=[\s,.;]|$)',
+                         prefix, re.I)
+        if not match:
+            return False
+        prefix = prefix[match.end():]
+    return bool(names) and bool(re.match(r'^[\s.,;(]*' + YEAR.pattern, prefix))
+
+
+TAIL = re.compile(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,; /]+'
+                  r'(?P<pages>\d+\s*[-\u2013]\s*\d+)(?:\s*/\s*\d{4})?\.?$')
+
+
+def reconcile(text, extracted, work=None):
+    """Resolve printed fields only. An absent DOI never initiates a title search."""
+    fields = dict(extracted)
+    reasons = []
+    token = find_doi(text)
+    doi = token.identifier if token else None
+    body = text[:token.start].rstrip() if token else text
+    status = 'unavailable' if token else 'no_doi'
+    if token and not doi:
+        reasons.append('Malformed DOI')
+    if doi:
+        fields['doi'] = doi
+        if find_doi(text[token.end:]):
+            reasons.append('Multiple DOI candidates')
+    elif fields.get('doi'):
+        reasons.append('Unconfirmed DOI')
+    year = YEAR.search(body)
+    if not year:
+        reasons.append('Missing year')
+    elif len(YEAR.findall(body)) == 1:
+        fields['year'] = year.group()
+    elif fields.get('year') != year.group():
+        reasons.append('Ambiguous year')
+
+    if doi and not work and not find_doi(text[token.end:]):
+        reasons.append('DOI metadata unavailable')
+    if doi and work:
+        published = html.unescape((work.get('title') or [''])[0] or '')
+        authors = [a.get('family') for a in work.get('author', []) if a.get('family')]
+        pub_year = work_year(work)
+        if not pub_year:
+            pub_year = (work.get('approved') or {}).get('date-parts', [[None]])[0][0]
+        title = key(published)
+        present = len(title) >= 8 and key(body).count(title) == 1
+        similarity = SequenceMatcher(None, title, key(fields.get('title'))).ratio()
+        author_match = ordered_names(authors, body)
+        year_match = pub_year and str(pub_year) in YEAR.findall(body)
+        if (work.get('DOI') or '').casefold() != doi.casefold():
+            status = 'conflict'
+            reasons.append('Provider returned another DOI')
+        elif not present and title and fields.get('title') and similarity < .7 and (
+                (authors and not author_match) or (pub_year and year and not year_match)):
+            status = 'conflict'
+            reasons.append('DOI title and author or year conflict')
+        elif not (present and author_match and year_match):
+            status = 'uncertain'
+            reasons.append('Insufficient matching title, author and year evidence')
+        else:
+            status = 'matched'
+            if key(fields.get('title')) != title:
+                fields['title'] = published
+            if list(map(key, fields.get('authors') or [])) != list(map(key, authors)):
+                if author_prefix(body, authors):
+                    fields['authors'] = authors
+                else:
+                    reasons.append('Check author list')
+            if fields.get('year') != str(pub_year):
+                reasons.append('Check publication year')
+            venue = html.unescape((work.get('container-title') or [''])[0] or '')
+            after = key(body).split(title, 1)[1]
+            if venue and not venue_matches(fields.get('venue'), venue):
+                if key(venue) and after.startswith(key(venue)):
+                    fields['venue'] = venue
+                elif work.get('type') in ('journal-article', 'proceedings-article'):
+                    reasons.append('Check publication venue')
+            numeric = {'volume': 'volume', 'issue': 'issue', 'pages': 'page'}
+            for field, source in (numeric.items() if work.get('type') == 'journal-article' else []):
+                expected = str(work.get(source) or '').strip().replace('\u2013', '-')
+                observed = (fields.get(field) or '').replace('\u2013', '-')
+                if expected and observed != expected:
+                    tail = TAIL.search(body)
+                    if tail and (tail[field] or '').replace('\u2013', '-') == expected:
+                        fields[field] = expected
+                    else:
+                        reasons.append('Check ' + field)
+
+    if not fields.get('title') or key(fields['title']) not in key(body):
+        reasons.append('Check title')
+    if not ordered_names(fields.get('authors') or [], body):
+        reasons.append('Check author names')
+    if not doi:
+        venue = fields.get('venue')
+        if not venue or key(fields.get('title')) + key(venue) not in key(body):
+            reasons.append('Unconfirmed title and venue boundary')
+        if (not year or not author_prefix(body, fields.get('authors') or [])
+                or re.search(r'\b[^\W\d_]\.\s+[^\W\d_]\.\s+', body[:year.start()])):
+            reasons.append('Unconfirmed author boundary')
+        tail = TAIL.search(body)
+        if tail and venue and key(body[:tail.start()]).endswith(key(venue)):
+            for field, value in tail.groupdict().items():
+                if value and not fields.get(field):
+                    fields[field] = value
+                elif key(value) != key(fields.get(field)):
+                    reasons.append('Check ' + field)
+        else:
+            reasons.append('Check publication type or locator')
+    if fields.get('pages') and fields['pages'].strip().isdigit():
+        reasons.append('Check page versus article number')
+    return {'fields': fields, 'doi_status': status, 'review': reasons,
+            'recovered_fields': [k for k, v in fields.items() if extracted.get(k) != v]}

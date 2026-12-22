@@ -11,6 +11,8 @@
   --radius: 4px;
 }
 * { box-sizing: border-box; }
+#engine { width: 100%; padding: 7px; margin: 4px 0 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+#online-option[hidden] { display: none; }
 input, select, textarea, button { font-family: "Segoe UI", system-ui, sans-serif; }
 body { margin: 0; }
 main { padding: 16px; max-width: 580px; margin: auto; }

@@ -7,6 +7,13 @@
 <script defer src="/taskpane.js"></script></head>
 <body><main><header><h1>Reference review</h1><button id="scan" class="primary" disabled>Scan references</button></header>
 <p id="status" role="status"></p>
+<label for="engine">Reference extraction</label>
+<select id="engine">
+  <option value="">Rules only</option>
+  <option value="crf">GROBID CRF (lower memory)</option>
+  <option value="deep">GROBID deep learning (CPU)</option>
+</select>
+<label id="online-option" hidden><input id="online" type="checkbox"> Check supplied DOIs with Crossref during extraction</label>
 <label><input id="auto-minor" type="checkbox" checked> Automatically fix safe punctuation errors during scan</label>
 <section id="review-tools" hidden>
 <div class="toolbar" role="group" aria-label="Filter references" id="summary"></div>

@@ -40,6 +40,42 @@ test('scan reads italics only within References and preserves Word paragraph ind
                    ['', '', texts[2], texts[3], '', texts[5]]);
   assert(payload[3].italics.every(Boolean));
   assert(payload[5].italics.every(value => value === false));
+  assert.equal(scope.matchesFilter({findings: [{severity: 'warning'}]}, 'extraction'), false);
+  assert.equal(scope.matchesFilter({extraction: {review: ['Check title']}}, 'extraction'), true);
+  assert.equal(scope.matchesFilter({extraction: {review: []}}, 'extraction'), false);
+});
+
+test('the pane switches engines between scans and keeps Crossref opt-in', async () => {
+  const requests = [];
+  const office = {onReady: () => Promise.resolve()};
+  const elements = new Map();
+  const scope = vm.createContext({
+    window: {Office: office}, Office: office, setTimeout() {}, AbortSignal,
+    document: {getElementById(id) {
+      if (!elements.has(id)) elements.set(id, {addEventListener(event, handler) {this[event] = handler;}});
+      return elements.get(id);
+    }},
+    async fetch(path, options) {
+      assert.equal(path, '/extract');
+      requests.push(JSON.parse(options.body));
+      return {ok: true, json: async () => ({results: [{review: ['Check names']}]})};
+    }
+  });
+  vm.runInContext(readFileSync('addin/taskpane.js', 'utf8'), scope);
+  const select = elements.get('engine');
+  select.options = [{textContent: 'Selected model'}];
+  select.selectedIndex = 0;
+  for (const model of ['deep', 'crf']) {
+    select.value = model;
+    select.change();
+    assert.equal(elements.get('online').checked, false);
+    if (model === 'deep') elements.get('online').checked = true;
+    const data = {references: [{text: 'reference', findings: []}], summary: {warnings: 0}};
+    await scope.extractReferences(data);
+    assert.equal(data.summary.warnings, 1);
+    assert.equal(scope.matchesFilter(data.references[0], 'extraction'), true);
+  }
+  assert.deepEqual(requests.map(r => [r.engine, r.online]), [['deep', true], ['crf', false]]);
 });
 
 test('review markup has one owner, preserves editor annotations and clears tracked highlights', async () => {
