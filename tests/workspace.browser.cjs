@@ -191,3 +191,40 @@ test('failed services and cancellation preserve the input for retry', async t =>
   await page.waitForSelector('#current');
   await check(page);
 });
+
+test('large Word scan keeps paragraph locations across requests and blank lines', async t => {
+  const page = await open(t, 340);
+  await page.addInitScript(() => {
+    window.Office = {HostType: {Word: 'Word'}, context: {document: {}},
+      onReady: async callback => callback({host: 'Word'})};
+    const items = [{text: 'Private body'}, {text: 'References'}];
+    for (let i = 1; i <= 1000; i++) {
+      const text = 'A. Rao. 2024. ' + 'Road safety in cities '.repeat(17) + i + ', IEEE Access, 15, 12-23.';
+      const position = items.length;
+      items.push({text, select() { window.jumped = position; },
+        getRange() { return {getTextRanges: () => ({load() {}, items: [{text, font: {italic: false}}]})}; }});
+      if (i % 10 === 0) items.push({text: ''});
+    }
+    const paragraphs = {load() {}, items};
+    window.Word = {run: callback => callback({document: {body: {paragraphs}}, sync: async () => {}})};
+  });
+  const sizes = [];
+  let sentBody = false;
+  page.on('request', req => {
+    if (!req.url().endsWith('/scan')) return;
+    sizes.push(req.postDataBuffer().length);
+    if (req.postData().includes('Private body')) sentBody = true;
+  });
+  await page.goto(url + '/taskpane.html');
+  await page.click('#scan');
+  await page.waitForSelector('#current', {timeout: 60000});
+  assert.ok(sizes.length > 1 && Math.max(...sizes) < 2000000);
+  assert.equal(sentBody, false);
+  assert.equal(await page.innerText('#reviewed-count'), '0 of 1000 reviewed');
+  await page.click('#browse');
+  await page.fill('#query', '1000, IEEE');
+  await page.click('#ref-1000');
+  assert.equal(await page.innerText('#current'), 'Reference 1000');
+  await page.getByText('Go to reference in Word').click();
+  await page.waitForFunction(() => window.jumped === 1100);
+});

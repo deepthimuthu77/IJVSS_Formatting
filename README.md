@@ -69,6 +69,12 @@ proposed edit to apply it and rescan. Bulk punctuation
 correction is opt-in under **Scan settings**. Complex Word runs can require
 manual editing. The shared parser works with the optional classifier disabled.
 
+The pane sends the References section in batches of up to 100 entries,
+including formatting. It checks the returned text against the original Word
+paragraphs before using the results for navigation or edits. Blank lines
+keep their positions in the document. Separate DOI lookups use smaller
+batches of up to 20 entries.
+
 The Word API accepts browser requests from the local HTTPS pane by default.
 For a separately hosted pane set `REFLINT_WORD_ORIGINS` on the API to its
 exact HTTPS origin, including a nonstandard port if used. Separate multiple

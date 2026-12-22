@@ -171,13 +171,12 @@ function renderProposals(items) {
           await applyCorrection(proposal);
           lookupStatus.textContent = `Applied DOI correction to reference ${proposal.reference_number}. Verifying…`;
           card.remove();
-          lastScan = null; updateActions();
           applied = true;
         } catch (error) { lookupStatus.textContent = error.message; }
         finally {
           working = false;
           updateActions();
-          if (applied) button.click();
+          if (applied) await scanWord(proposal.reference_number);
         }
       });
       card.append(before, after, apply);
@@ -191,15 +190,24 @@ lookupButton?.addEventListener('click', async () => {
   working = true; updateActions();
   lookupStatus.textContent = `Checking DOI metadata for ${lastScan.references.length} references…`;
   try {
-    const response = await fetch(`${window.REFLINT_API_BASE || ''}/proposals`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({references: lastScan.references.map(ref => ({
-        text: ref.text, links: ref.links, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
-        extraction: {doi_status: ref.extraction?.doi_status, review: ref.extraction?.review}
-      }))}), signal: AbortSignal.timeout(180000)
-    });
-    const data = await readReply(response);
-    renderProposals(data.proposals);
+    const proposals = [];
+    proposalList.replaceChildren();
+    for (let offset = 0; offset < lastScan.references.length; offset += 20) {
+      const batch = lastScan.references.slice(offset, offset + 20);
+      lookupStatus.textContent = 'Checking DOIs ' + (offset + 1) + '–' + (offset + batch.length) +
+        ' of ' + lastScan.references.length + '…';
+      const response = await fetch((window.REFLINT_API_BASE || '') + '/proposals', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({references: batch.map(ref => ({
+          text: ref.text, links: ref.links, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
+          extraction: {doi_status: ref.extraction?.doi_status, review: ref.extraction?.review}
+        }))}), signal: AbortSignal.timeout(180000)
+      });
+      const data = await readReply(response);
+      if (data.proposals?.length !== batch.length) throw new Error('Incomplete DOI lookup. Retry verification.');
+      proposals.push(...data.proposals);
+    }
+    renderProposals(proposals);
   } catch (error) { lookupStatus.textContent = error.message; }
   finally { working = false; updateActions(); }
 });
@@ -304,6 +312,52 @@ if (!isBrowser) {
   button.addEventListener('click', () => scanWord());
 }
 
+async function scanParagraphs(paragraphs) {
+  // readReferences has already restricted the input to the References section.
+  if (!paragraphs.length) throw new Error('Add a standalone References heading in Word and scan again.');
+  const positions = [];
+  paragraphs.forEach((entry, index) => {
+    if (entry?.text?.trim()) positions.push(index);
+  });
+  if (!positions.length) throw new Error('No references were found after the heading.');
+  const result = {references: [], summary: {references: 0, errors: 0, warnings: 0, ml_suggestions: 0}};
+  const encoder = new TextEncoder();
+  while (result.references.length < positions.length) {
+    const offset = result.references.length;
+    const items = [];
+    let bytes = 0;
+    for (const index of positions.slice(offset, offset + 100)) {
+      const {text, italics} = paragraphs[index];
+      const item = JSON.stringify({text, italics});
+      bytes += encoder.encode(item).length + 1;
+      if (bytes > 1900000) break;
+      items.push(item);
+    }
+    if (!items.length) throw new Error('Reference ' + (offset + 1) + ' is too long. Check the paragraph breaks in Word.');
+    statusLine.textContent = 'Checking references ' + (offset + 1) + '–' + (offset + items.length) +
+      ' of ' + positions.length + '…';
+    const response = await fetch((window.REFLINT_API_BASE || '') + '/scan', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: '{"paragraphs":["References",' + items.join(',') + ']}', signal: AbortSignal.timeout(30000)
+    });
+    const batch = await readReply(response);
+    if (batch.references?.length !== items.length) throw new Error('Incomplete Word scan. Check the section headings.');
+    for (const [i, ref] of batch.references.entries()) {
+      const index = positions[offset + i];
+      if (ref.paragraph_index !== i + 1 || ref.text !== paragraphs[index].text.trim()) {
+        throw new Error('Word paragraph positions could not be verified. Scan again.');
+      }
+      ref.paragraph_index = index;
+      ref.reference_number = offset + i + 1;
+      // Only approved operations from extraction can authorize document edits.
+      ref.minor_corrections = [];
+      result.references.push(ref);
+    }
+    for (const key of Object.keys(result.summary)) result.summary[key] += batch.summary[key];
+  }
+  return result;
+}
+
 async function scanWord(resume) {
   const previous = lastScan;
   byId('settings').open = false;
@@ -325,13 +379,7 @@ async function scanWord(resume) {
     const skipped = new Set();
     for (let pass = 0; pass < 10; pass++) {
       const paragraphs = await Word.run(readReferences);
-      const count = paragraphs.filter(p => typeof p === 'object').length;
-      statusLine.textContent = `Checking ${count} reference paragraphs; this may take a moment…`;
-      const response = await fetch(`${window.REFLINT_API_BASE || ''}/scan`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
-      });
-      data = await readReply(response);
+      data = await scanParagraphs(paragraphs);
       if (engine.value) {
         try { await extractReferences(data, paragraphs); }
         catch (error) {
