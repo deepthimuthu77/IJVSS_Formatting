@@ -1,0 +1,307 @@
+// Shared presentation for Word and the local workspace. Manuscript content is text only.
+const byId = id => document.getElementById(id);
+const pageSize = 25;
+let page = 0;
+let visible = [];
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function control(label, handler, style) {
+  const node = element('button', label, style);
+  node.type = 'button';
+  node.addEventListener('click', handler);
+  return node;
+}
+
+function resetView() {
+  filter = 'all';
+  page = 0;
+  activeReference = null;
+  byId('query').value = '';
+  const options = [['all', 'All fields'], ['open', 'Not reviewed'], ['high', 'High confidence edits'],
+    ['error', 'Errors'], ['warning', 'Warnings'], ['clear', 'No findings']];
+  if (isBrowser) options.push(['selected', 'Selected changes']);
+  for (const [key, label] of Object.entries(fieldLabels)) {
+    if (lastScan.references.some(ref => matchesFilter(ref, 'field-' + key))) {
+      options.push(['field-' + key, 'Check ' + label.toLowerCase()]);
+    }
+  }
+  byId('narrow').replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+}
+
+function renderSummary() {
+  byId('review-tools').hidden = !lastScan;
+  summary.replaceChildren();
+  if (!lastScan) return;
+  for (const [key, label] of [['all', 'All'], ['manual', 'Needs review'], ['formatting', 'Formatting'],
+    ['verification', 'Verification'], ['changes', 'Changes'], ['done', 'Reviewed']]) {
+    const count = lastScan.references.filter(ref => matchesFilter(ref, key)).length;
+    const tile = control(label + ' ', () => {
+      filter = key;
+      for (const sibling of summary.children) sibling.setAttribute('aria-pressed', String(sibling === tile));
+      startList();
+    });
+    tile.append(element('span', count));
+    tile.setAttribute('aria-pressed', String(filter === key));
+    summary.append(tile);
+  }
+  if (isBrowser) updateSelection();
+}
+
+function startList() {
+  activeReference = null;
+  page = 0;
+  render();
+}
+
+function openReference(index) {
+  if (!visible[index]) return;
+  page = Math.floor(index / pageSize);
+  activeReference = visible[index].reference_number;
+  render();
+  byId('current')?.focus();
+}
+
+function render() {
+  results.replaceChildren();
+  const detail = byId('detail');
+  detail.replaceChildren();
+  if (!lastScan) return;
+  const needle = byId('query').value.trim().toLowerCase();
+  const field = byId('narrow').value;
+  visible = lastScan.references.filter(ref => matchesFilter(ref, filter) && matchesFilter(ref, field) &&
+    (!needle || ref.text.toLowerCase().includes(needle) || String(ref.reference_number) === needle));
+  page = Math.min(page, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
+  const first = page * pageSize;
+  const rows = visible.slice(first, first + pageSize);
+  const current = rows.find(r => r.reference_number === activeReference) || rows[0];
+  activeReference = current?.reference_number;
+  byId('page-back').disabled = !first;
+  byId('page-next').disabled = first + pageSize >= visible.length;
+  byId('queue-count').textContent = rows.length ? (first + 1) + '–' + (first + rows.length) +
+    ' of ' + visible.length : 'No matches';
+  if (!current) {
+    detail.append(element('h2', 'No matching references'), element('p', 'Try a different filter or search.'),
+      control('Clear filters', () => { resetView(); renderSummary(); render(); byId('query').focus(); }));
+    return;
+  }
+  rows.forEach((ref, index) => {
+    const li = element('li');
+    const box = ref.extraction?.glassbox;
+    const title = ref.extraction?.fields.title || ref.text;
+    const select = control('', () => openReference(first + index));
+    select.id = 'ref-' + ref.reference_number;
+    if (ref === current) select.setAttribute('aria-current', 'true');
+    const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
+    const label = ref.done ? 'Reviewed' : ref.extractionFailed ? 'Incomplete' :
+      box?.needs_review ? 'Needs review' : ref.findings.length ? 'Changes' : 'Clear';
+    meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : 'attention'));
+    select.append(meta, element('span', title, 'ref-title'));
+    li.append(select);
+    results.append(li);
+  });
+  renderDetail(current, visible.indexOf(current));
+  const active = byId('ref-' + activeReference);
+  if (active.offsetTop < results.scrollTop ||
+      active.offsetTop + active.offsetHeight > results.scrollTop + results.clientHeight) {
+    results.scrollTop = active.offsetTop;
+  }
+}
+
+function transformed(ref) {
+  const chars = Array.from(ref.text);
+  const changes = (ref.extraction?.glassbox.operations || []).filter(op => op.selected)
+    .map(op => op.change).sort((a,b) => a.start - b.start);
+  const parts = [];
+  function original(start, end) {
+    for (let i = start; i < end; i++) {
+      if (i + 1 === end || ref.italics?.[i] !== ref.italics?.[i + 1]) {
+        parts.push({text: chars.slice(start, i + 1).join(''), italic: ref.italics?.[i]});
+        start = i + 1;
+      }
+    }
+  }
+  let offset = 0;
+  for (const change of changes) {
+    if (change.start < offset) throw new Error('Overlapping changes. Select one edit at a time.');
+    original(offset, change.start);
+    parts.push({text: change.replacement ?? chars.slice(change.start, change.end).join(''),
+      italic: change.italic ?? ref.italics?.[change.start], changed: true});
+    offset = change.end;
+  }
+  original(offset, chars.length);
+  return parts;
+}
+
+function preview(ref) {
+  const area = byId('preview');
+  area.replaceChildren();
+  const parts = transformed(ref);
+  if (!parts.some(p => p.changed)) return;
+  area.append(element('h3', 'Selected changes'));
+  const text = element('p', null, 'citation');
+  for (const part of parts) {
+    const node = element(part.italic ? 'em' : 'span', part.text, part.changed ? 'changed' : '');
+    text.append(node);
+  }
+  area.append(text);
+}
+
+function operationLine(ref, op) {
+  const line = element('div', null, 'operation');
+  const message = element('span', null, 'description');
+  const wording = {auto: 'Safe punctuation', approve: 'Approval required', preview: 'Preview only', review: 'Manual check'};
+  const finding = ref.findings.find(f => f.rule_id === op.rule && f.start === op.start);
+  message.append(element('strong', finding?.message || op.reason));
+  if (finding && finding.message !== op.reason) message.append(element('p', op.reason, 'hint'));
+  if (op.edit || op.replacement != null) {
+    const diff = element('p', null, 'diff');
+    diff.append(element('del', op.edit?.before ?? op.original), ' → ',
+      element('ins', (op.edit?.after ?? op.replacement) || 'Remove'));
+    message.append(diff);
+  } else if (op.original) message.append(element('p', '“' + op.original + '”', 'snippet'));
+  if (!op.change && finding?.suggestion) message.append(element('p', finding.suggestion, 'hint'));
+  const manual = op.manual_only || (op.action === 'approve' && !op.change);
+  message.append(element('small', (manual ? 'Edit manually in Word' : wording[op.action]) +
+    ' · ' + op.rule.toLowerCase().replaceAll('_', ' ')));
+  if (isBrowser && op.change && !ref.protected) {
+    const label = element('label');
+    const input = element('input');
+    input.type = 'checkbox';
+    input.checked = Boolean(op.selected);
+    input.addEventListener('change', () => {
+      op.selected = input.checked;
+      try { preview(ref); }
+      catch (error) {
+        op.selected = input.checked = false;
+        byId('export-status').textContent = error.message;
+      }
+      updateSelection();
+      if (byId('narrow').value === 'selected' && !op.selected) {
+        render();
+        (byId('current') || byId('narrow')).focus();
+      }
+    });
+    label.append(input, message);
+    line.append(label);
+  } else {
+    line.append(message);
+    if (!isBrowser && op.change && !ref.protected) {
+      line.append(control(op.change.italic != null ? 'Apply formatting' : 'Apply fix',
+        () => applyWordOperation(ref, op)));
+    }
+  }
+  return line;
+}
+
+function fieldEvidence(extraction) {
+  const panel = element('details', null, 'evidence');
+  panel.append(element('summary', 'Field evidence'));
+  const list = element('dl');
+  for (const [key, status] of Object.entries(extraction.glassbox.evidence)) {
+    const value = extraction.fields[key];
+    const row = element('div');
+    row.append(element('dt', fieldLabels[key] || key));
+    const cell = element('dd', value?.length ? fieldValue(value) : '—');
+    const agreed = extraction.agreement?.[key];
+    const note = agreed === true ? ' · Both parsers agree' :
+      agreed === false ? ' · Parsers differ' :
+      extraction.from_print?.includes(key) ? ' · Local parser' : '';
+    cell.append(element('small', status.replaceAll('_', ' ') + note));
+    if (agreed === false) {
+      cell.append(element('p', 'Local · ' + fieldValue(extraction.reader.fields[key])),
+        element('p', 'GROBID · ' + fieldValue(extraction.grobid[key])));
+    }
+    row.append(cell);
+    list.append(row);
+  }
+  panel.append(list);
+  if (extraction.reader?.notes.length) panel.append(element('p', 'Parser notes · ' + extraction.reader.notes.join(', ')));
+  if (extraction.reader?.fields.source) panel.append(element('p', 'Source · ' + extraction.reader.fields.source));
+  if (extraction.reader?.fields.location) panel.append(element('p', 'Location · ' + extraction.reader.fields.location));
+  for (const op of extraction.glassbox.operations.filter(op => ['skip', 'linked'].includes(op.action))) {
+    panel.append(element('p', op.reason, 'hint'));
+  }
+  return panel;
+}
+
+function renderDetail(ref, index) {
+  const detail = byId('detail');
+  const extraction = ref.extraction;
+  const box = extraction?.glassbox;
+  const head = element('div', null, 'row');
+  const heading = element('h2', 'Reference ' + ref.reference_number);
+  heading.tabIndex = -1;
+  heading.id = 'current';
+  const previous = control('‹ Previous', () => openReference(index-1));
+  const next = control('Next ›', () => openReference(index+1));
+  previous.disabled = index === 0;
+  next.disabled = index + 1 >= visible.length;
+  head.append(heading, previous, next);
+  const back = control('Back to list', () => byId('ref-' + activeReference).focus(), 'link back');
+  detail.append(back, head);
+  const type = ref.reference_type === 'unknown' ? extraction?.reader?.kind || 'unknown' : ref.reference_type;
+  const hint = ref.reference_type_source === 'ml' ? ' · ML suggestion' :
+    ref.reference_type === 'unknown' && type !== 'unknown' ? ' · Parser suggestion' : '';
+  detail.append(element('p', type + hint + ' · ' + lastScan.engine, 'hint type'));
+  const original = element('p', null, 'citation');
+  for (const part of transformed({text: ref.text, italics: ref.italics})) {
+    original.append(element(part.italic ? 'em' : 'span', part.text));
+  }
+  detail.append(original);
+  if (ref.protected) detail.append(element('p', ref.protected, 'notice'));
+  if (!isBrowser) detail.append(control('Go to reference in Word', async () => {
+    try { await jumpToReference(ref); }
+    catch (error) { statusLine.textContent = error.message; }
+  }, 'link'));
+  const changes = element('div');
+  changes.id = 'preview';
+  changes.setAttribute('aria-live', 'polite');
+  detail.append(changes);
+  if (!box) {
+    detail.append(element('p', 'Extraction incomplete. Rescan with the local parser.', 'notice'));
+    for (const f of ref.findings) detail.append(element('p', f.message));
+    return;
+  }
+  if (isBrowser) preview(ref);
+  const formatting = element('section', null, 'lane');
+  const ops = box.operations.filter(op => !['linked', 'skip'].includes(op.action));
+  formatting.append(element('h3', 'Formatting · ' + ops.length));
+  if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
+  for (const op of ops) formatting.append(operationLine(ref, op));
+  const verify = element('section', null, 'lane');
+  verify.append(element('h3', 'Verification · ' + box.verification.length));
+  const doi = {matched: 'DOI matched', unavailable: extraction.lookup_enabled ? 'DOI metadata unavailable' :
+    'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
+    conflict: 'DOI conflict'};
+  verify.append(element('p', extraction.decisions.doi === 'unresolved' ?
+    'DOI requires manual review' : doi[extraction.doi_status], 'hint'));
+  for (const task of box.verification) {
+    if (task !== 'DOI metadata unavailable') verify.append(element('p', task, 'attention'));
+  }
+  renderFieldChecks(verify, extraction.review_fields, byId('narrow').value);
+  if (extraction.search_status) verify.append(element('p', searchLabel(extraction)));
+  detail.append(formatting, verify, fieldEvidence(extraction));
+  for (const f of ref.findings) {
+    if (f.markupStatus) detail.append(element('p', f.message + ' · ' + f.markupStatus, 'hint'));
+  }
+  const footer = element('div', null, 'row footer');
+  footer.append(element('span', 'Tracks progress only', 'hint'), control(ref.done ? 'Reopen review' : 'Mark reviewed', () => {
+    ref.done = !ref.done;
+    const next = ref.done && visible.slice(index + 1).find(r => !r.done);
+    renderSummary();
+    if (next) openReference(visible.indexOf(next));
+    else { render(); (byId('current') || byId('narrow')).focus(); }
+  }, 'primary'));
+  detail.append(footer);
+}
+
+byId('query').addEventListener('input', startList);
+byId('narrow').addEventListener('change', startList);
+byId('page-back').addEventListener('click', () => openReference((page-1)*pageSize));
+byId('page-next').addEventListener('click', () => openReference((page+1)*pageSize));

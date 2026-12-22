@@ -1,3 +1,4 @@
+const isBrowser = document.getElementById('workspace')?.dataset?.mode === 'web';
 const button = document.getElementById('scan');
 const engine = document.getElementById('engine');
 const online = document.getElementById('online');
@@ -43,18 +44,31 @@ async function jumpToReference(ref) {
 }
 
 function updateActions() {
+  document.getElementById('auto-minor').disabled = working;
+  document.getElementById('review-tools').inert = working;
   button.disabled = working;
   engine.disabled = online.disabled = searchTitles.disabled = working;
   const marked = canMarkup && hasMarkup();
   const hasFindings = lastScan?.references.some(ref => ref.findings.length);
   markupTools.hidden = !canMarkup || (!marked && !hasFindings);
-  applyButton.disabled = working || !canMarkup || marked || !hasFindings;
   clearButton.disabled = working || !marked;
   applyButton.textContent = marked ? 'Refresh highlights' : 'Apply markup';
   applyButton.disabled = working || !canMarkup || !hasFindings;
   applyButton.title = working ? 'An operation is in progress' : !canMarkup ? 'Word markup tools are unavailable' : !hasFindings ? 'Scan references to find issues' : '';
   corrections.hidden = !lastScan;
   lookupButton.disabled = working || !lastScan;
+}
+
+function safeWordContent(xml, singleRun) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const body = doc.getElementsByTagNameNS(ns, 'body')[0];
+  const paragraphs = body?.getElementsByTagNameNS(ns, 'p');
+  if (!body || paragraphs.length !== 1 || doc.getElementsByTagName('parsererror').length) return false;
+  const runs = paragraphs[0].getElementsByTagNameNS(ns, 'r');
+  if (!runs.length || (singleRun && runs.length !== 1)) return false;
+  return Array.from(paragraphs[0].children).every(n => ['r', 'pPr'].includes(n.localName)) &&
+    Array.from(runs).every(run => Array.from(run.children).every(n => ['t', 'rPr'].includes(n.localName)));
 }
 
 async function applyCorrection(proposal) {
@@ -66,19 +80,54 @@ async function applyCorrection(proposal) {
     if (!paragraph || paragraph.text.trim() !== proposal.reference_text) {
       throw new Error('This reference changed. Scan again before applying the correction.');
     }
+    const whole = paragraph.getRange('Content').getOoxml();
+    await context.sync();
+    if (!safeWordContent(whole.value, false)) {
+      throw new Error('This reference contains protected or complex Word content. Edit it manually.');
+    }
     if (proposal.before) {
       const matches = paragraph.getRange().search(proposal.before, {matchCase: true, matchWildcards: false});
       matches.load('items/text');
       await context.sync();
       if (matches.items.length !== 1 || matches.items[0].text !== proposal.before) {
-        throw new Error('Word could not locate the DOI uniquely. Review this correction manually.');
+        throw new Error('Word could not locate the text uniquely. Review this correction manually.');
       }
-      matches.items[0].insertText(proposal.after, Word.InsertLocation.replace);
+      const target = matches.items[0];
+      if (typeof proposal.italic === 'boolean') {
+        target.font.italic = proposal.italic;
+      } else {
+        const fragment = target.getOoxml();
+        await context.sync();
+        if (!safeWordContent(fragment.value, true)) {
+          throw new Error('This text spans multiple Word runs. Apply the change manually.');
+        }
+        target.insertText(proposal.after, Word.InsertLocation.replace);
+      }
     } else {
-      paragraph.getRange().insertText(proposal.after, Word.InsertLocation.end);
+      paragraph.getRange('Content').insertText(proposal.after, Word.InsertLocation.end);
     }
     await context.sync();
   });
+}
+
+async function applyWordOperation(ref, op) {
+  if (working || !op.change || !lastScan?.references.includes(ref)) return;
+  working = true;
+  updateActions();
+  try {
+    if (canMarkup && hasMarkup()) await clearReviewMarkup();
+    await applyCorrection({paragraph_index: ref.paragraph_index, reference_text: ref.text,
+      before: op.edit?.before ?? op.original, after: op.edit?.after, italic: op.change.italic});
+  } catch (error) {
+    statusLine.textContent = error.message;
+    statusLine.tabIndex = -1;
+    statusLine.focus();
+    return;
+  } finally {
+    working = false;
+    updateActions();
+  }
+  await scanWord(ref.reference_number);
 }
 
 function renderProposals(items) {
@@ -104,6 +153,7 @@ function renderProposals(items) {
         working = true; updateActions();
         let applied = false;
         try {
+          if (canMarkup && hasMarkup()) await clearReviewMarkup();
           await applyCorrection(proposal);
           lookupStatus.textContent = `Applied DOI correction to reference ${proposal.reference_number}. Verifying…`;
           card.remove();
@@ -122,14 +172,17 @@ function renderProposals(items) {
   }
 }
 
-lookupButton.addEventListener('click', async () => {
+lookupButton?.addEventListener('click', async () => {
   if (!lastScan || working) return;
   working = true; updateActions();
   lookupStatus.textContent = `Checking DOI metadata for ${lastScan.references.length} references…`;
   try {
     const response = await fetch(`${window.REFLINT_API_BASE || ''}/proposals`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({references: lastScan.references}), signal: AbortSignal.timeout(180000)
+      body: JSON.stringify({references: lastScan.references.map(ref => ({
+        text: ref.text, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
+        extraction: {doi_status: ref.extraction?.doi_status, review: ref.extraction?.review}
+      }))}), signal: AbortSignal.timeout(180000)
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `DOI lookup failed (${response.status}).`);
@@ -139,6 +192,11 @@ lookupButton.addEventListener('click', async () => {
 });
 
 function matchesFilter(ref, category) {
+  if (category === 'done') return Boolean(ref.done);
+  if (category === 'open') return !ref.done;
+  if (category === 'selected') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.selected));
+  if (category === 'high') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.confidence === 'high'));
+  if (category === 'changes') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.change || op.action === 'preview'));
   if (category === 'all') return true;
   const box = ref.extraction?.glassbox;
   if (category === 'manual') return box?.needs_review ?? Boolean(ref.extractionFailed);
@@ -149,39 +207,8 @@ function matchesFilter(ref, category) {
     return Boolean(ref.extraction?.review_fields?.some(entry => entry.field === category.slice(6)));
   }
   if (category === 'extraction') return Boolean(ref.extraction?.review.length);
-  if (category === 'clear') return ref.findings.length === 0;
+  if (category === 'clear') return !ref.extractionFailed && !box?.needs_action && ref.findings.length === 0;
   return ref.findings.some(f => f.severity === category);
-}
-
-function renderSummary() {
-  document.getElementById('review-tools').hidden = !lastScan;
-  summary.replaceChildren();
-  if (!lastScan) return;
-  const filters = [['all', 'All references'], ['error', 'With errors'],
-                   ['warning', 'With warnings'], ['clear', 'No findings']];
-  if (lastScan.engine) {
-    filters.push(['manual', 'Any human review'], ['action', 'Review or preview action'],
-      ['formatting', 'Formatting review'],
-      ['verification', 'Verification review']);
-    for (const [key, label] of Object.entries(fieldLabels)) {
-      const category = 'field-' + key;
-      if (lastScan.references.some(ref => matchesFilter(ref, category))) filters.push([category, label]);
-    }
-  }
-  for (const [value, label] of filters) {
-    const count = lastScan.references.filter(ref => matchesFilter(ref, value)).length;
-    const tile = document.createElement('button');
-    tile.type = 'button';
-    tile.className = `stat ${value}`;
-    tile.textContent = `${label} (${count})`;
-    tile.setAttribute('aria-pressed', String(value === filter));
-    tile.addEventListener('click', () => {
-      filter = value;
-      for (const sibling of summary.children) sibling.setAttribute('aria-pressed', String(sibling === tile));
-      render();
-    });
-    summary.append(tile);
-  }
 }
 
 const fieldLabels = {doi: 'DOI', authors: 'Authors', year: 'Year', title: 'Title', venue: 'Publication',
@@ -217,106 +244,7 @@ function renderFieldChecks(details, checks, category) {
   }
 }
 
-function renderOperations(details, box) {
-  if (!box) return;
-  const labels = {skip: 'Skipped', linked: 'Linked check', review: 'Check', approve: 'Approval needed',
-    auto: 'Eligible for minor corrections', preview: 'Preview only'};
-  const heading = document.createElement('strong');
-  heading.textContent = box.formatting_review ? 'Formatting needs attention' : 'Formatting checks complete';
-  details.append(heading);
-  if (box.omitted?.length) {
-    const skipped = document.createElement('p');
-    skipped.textContent = 'Omitted as printed · ' + box.omitted.join(', ');
-    details.append(skipped);
-  }
-  for (const op of box.operations) {
-    const line = document.createElement('p');
-    const change = op.edit ? [op.edit.before, op.edit.after] :
-      op.replacement != null ? [op.original, op.replacement || 'remove'] : [];
-    line.textContent = [labels[op.action], op.rule, op.reason, change.join(' → ')].filter(Boolean).join(' · ');
-    details.append(line);
-  }
-  const verify = document.createElement('strong');
-  verify.textContent = box.verification.length ? 'Verification needs attention' : 'No pending verification checks';
-  details.append(verify);
-  for (const [field, state] of Object.entries(box.evidence || {})) {
-    const line = document.createElement('p');
-    line.textContent = (fieldLabels[field] || field) + ' · ' + state.replaceAll('_', ' ');
-    details.append(line);
-  }
-}
-
-function render() {
-  results.replaceChildren();
-  if (!lastScan) return;
-  let shown = 0;
-  for (const ref of lastScan.references) {
-    if (!matchesFilter(ref, filter)) continue;
-    shown++;
-    const item = document.createElement('li');
-    item.dataset.reference = ref.reference_number;
-    item.classList.toggle('active-reference', activeReference === ref.reference_number);
-    const details = document.createElement('details');
-    const title = document.createElement('summary');
-    const type = ref.reference_type === 'unknown' ? 'unclassified' : ref.reference_type;
-    const suggested = ref.reference_type_source === 'ml' ? ' (ML suggestion)' : '';
-    title.textContent = `Ref. ${ref.reference_number} · ${type}${suggested} · ${ref.findings.length} findings`;
-    const jump = document.createElement('button');
-    jump.className = 'jump'; jump.textContent = 'Go to reference';
-    jump.addEventListener('click', async () => {
-      try {
-        await jumpToReference(ref);
-        activeReference = ref.reference_number;
-        for (const row of results.children) row.classList.toggle('active-reference', row === item);
-        statusLine.textContent = `Showing reference ${ref.reference_number} in Word.`;
-      }
-      catch (error) { statusLine.textContent = error.message; }
-    });
-    jump.setAttribute('aria-label', `Go to reference ${ref.reference_number}`);
-    const preview = document.createElement('p');
-    preview.className = 'citation-preview';
-    preview.textContent = ref.text;
-    const citation = document.createElement('p');
-    citation.textContent = ref.text;
-    details.append(title, citation);
-    if (ref.extractionFailed) {
-      const notice = document.createElement('p');
-      notice.textContent = 'Extraction incomplete. Check this reference or rescan.';
-      details.append(notice);
-    }
-    if (ref.extraction) {
-      renderOperations(details, ref.extraction.glassbox);
-      renderFieldChecks(details, ref.extraction.review_fields, filter);
-      const extracted = document.createElement('p');
-      const {fields, doi_status} = ref.extraction;
-      const doiLabel = doi_status === 'no_doi' ? 'No DOI' : 'DOI ' + doi_status;
-      extracted.textContent = [lastScan.engine, fields.authors.join(', '), fields.title, fields.venue,
-        fields.year, fields.volume, fields.issue, fields.pages, doiLabel].filter(Boolean).join(' · ');
-      details.append(extracted);
-      if (ref.extraction.search_status) {
-        const search = document.createElement('p');
-        search.textContent = searchLabel(ref.extraction);
-        details.append(search);
-      }
-    }
-    item.append(details, preview, jump);
-    if (!ref.findings.length && !ref.extractionFailed) {
-      const clear = document.createElement('p'); clear.textContent = 'No findings in this scan.'; details.append(clear);
-    }
-    for (const finding of ref.findings) {
-      const detail = document.createElement('p');
-      detail.className = `finding ${findingStyle(finding)}`;
-      const affected = findingExcerpt(ref, finding);
-      detail.textContent = [finding.message, affected ? `“${affected}”` : '', finding.suggestion, finding.markupStatus ? `Not highlighted: ${finding.markupStatus}` : ''].filter(Boolean).join(' · ');
-      details.append(detail);
-    }
-    results.append(item);
-  }
-  document.getElementById('queue-count').textContent = shown
-    ? `Showing ${shown} of ${lastScan.references.length} references`
-    : 'No references match this filter.';
-}
-
+if (!isBrowser) {
 const startupTimer = setTimeout(() => {
   statusLine.textContent = 'RefLint couldn’t connect to Word. Close and reopen the pane.';
 }, 10000);
@@ -346,6 +274,8 @@ if (!window.Office) {
     ? 'RefLint couldn’t start. Close and reopen the pane.'
     : 'Scanning is available. Word could not open the markup controls.';
 });
+
+}
 
 async function readReferences(context) {
   const collection = context.document.body.paragraphs;
@@ -426,7 +356,7 @@ function applyDecisions(ref, data) {
     reference_number: ref.reference_number, reference_text: ref.text}] : [];
 }
 
-async function extractReferences(data, paragraphs = []) {
+async function extractReferences(data, paragraphs = [], controller = null) {
   data.engine = engine.options[engine.selectedIndex].textContent;
   const size = searchTitles.checked ? 8 : 20;
   for (let offset = 0; offset < data.references.length; offset += size) {
@@ -437,17 +367,24 @@ async function extractReferences(data, paragraphs = []) {
       body: JSON.stringify({engine: engine.value, online: online.checked,
         search_titles: searchTitles.checked, texts: batch.map(ref => ref.text),
         italics: batch.map(ref => {
+          if (ref.italics) return ref.italics;
           const p = paragraphs[ref.paragraph_index];
           if (!p?.italics) return null;
           const start = Array.from(p.text.slice(0, p.text.length - p.text.trimStart().length)).length;
           return p.italics.slice(start, start + Array.from(ref.text).length);
         })}),
-      signal: AbortSignal.timeout(240000)
+      signal: controller ? AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]) : AbortSignal.timeout(240000)
     });
     const payload = await response.json();
+    if (controller) document.getElementById('meter').value = offset + batch.length;
     if (!response.ok) throw new Error(payload.error || 'Extraction failed');
     if (payload.results.length !== batch.length) throw new Error('Incomplete extraction. Rescan the references.');
     batch.forEach((ref, index) => {
+      const paragraph = paragraphs[ref.paragraph_index];
+      if (paragraph?.italics) {
+        const leading = Array.from(paragraph.text).length - Array.from(paragraph.text.trimStart()).length;
+        ref.italics = paragraph.italics.slice(leading, leading + Array.from(ref.text).length);
+      }
       ref.extraction = payload.results[index];
       applyDecisions(ref, data);
       const tasks = ref.extraction.glassbox?.verification || ref.extraction.review;
@@ -462,7 +399,10 @@ async function extractReferences(data, paragraphs = []) {
   }
 }
 
-button.addEventListener('click', async () => {
+if (!isBrowser) button.addEventListener('click', () => scanWord());
+
+async function scanWord(resume) {
+  const previous = lastScan;
   working = true;
   lastScan = null;
   proposalList.replaceChildren();
@@ -476,6 +416,7 @@ button.addEventListener('click', async () => {
     let corrected = 0;
     let data;
     let extractionError;
+    const skipped = new Set();
     for (let pass = 0; pass < 10; pass++) {
       const paragraphs = await Word.run(readReferences);
       const count = paragraphs.filter(p => typeof p === 'object').length;
@@ -491,22 +432,39 @@ button.addEventListener('click', async () => {
         catch (error) {
           extractionError = error.message;
           for (const ref of data.references) {
-            if (!ref.extraction) ref.extractionFailed = true;
+            if (!ref.extraction) {
+              ref.extractionFailed = true;
+              ref.minor_corrections = [];
+            }
           }
           break;
         }
       }
-      const edits = data.references.flatMap(ref => ref.minor_corrections || []);
-      if (!document.getElementById('auto-minor').checked || !edits.length || pass === 9) break;
-      if (hasMarkup()) await clearReviewMarkup();
+      const edits = data.references.flatMap(ref => ref.minor_corrections || [])
+        .filter(edit => !skipped.has(edit.paragraph_index));
+      if (resume || !document.getElementById('auto-minor').checked || !edits.length || pass === 9) break;
+      if (canMarkup && hasMarkup()) await clearReviewMarkup();
       for (const edit of edits) {
         statusLine.textContent = `Applying safe punctuation correction ${corrected + 1}…`;
-        await applyCorrection(edit);
-        corrected++;
+        try {
+          await applyCorrection(edit);
+          corrected++;
+        } catch (error) {
+          skipped.add(edit.paragraph_index);
+        }
       }
     }
     lastScan = data;
-    filter = data.summary.errors ? 'error' : data.summary.warnings ? 'warning' : 'all';
+    for (const ref of data.references) {
+      if (skipped.has(ref.paragraph_index)) ref.protected = 'Could not safely locate or edit this Word text. Check it manually.';
+      const old = previous?.references[ref.reference_number - 1];
+      if (resume && old?.done && old.text === ref.text && ref.reference_number !== resume) ref.done = true;
+    }
+    resetView();
+    if (resume) {
+      activeReference = resume;
+      page = Math.floor((resume - 1) / pageSize);
+    }
     button.textContent = 'Rescan references';
     renderSummary();
     render();
@@ -515,6 +473,7 @@ button.addEventListener('click', async () => {
       ? `Scan complete. ML suggested ${suggestions} reference type${suggestions === 1 ? '' : 's'} for review.`
       : 'Scan complete.';
     if (corrected) statusLine.textContent += ` Applied and rescanned ${corrected} punctuation corrections.`;
+    if (skipped.size) statusLine.textContent += ' Skipped ' + skipped.size + ' references that could not be edited safely.';
     if (extractionError) {
       statusLine.textContent += ` Extraction incomplete. ${extractionError}`;
     } else if (data.engine) {
@@ -527,9 +486,10 @@ button.addEventListener('click', async () => {
     working = false;
     updateActions();
   }
-});
+  if (resume) document.getElementById('current')?.focus();
+}
 
-applyButton.addEventListener('click', async () => {
+applyButton?.addEventListener('click', async () => {
   if (!lastScan || working) return;
   working = true;
   updateActions();
@@ -550,7 +510,7 @@ applyButton.addEventListener('click', async () => {
   }
 });
 
-clearButton.addEventListener('click', async () => {
+clearButton?.addEventListener('click', async () => {
   working = true;
   updateActions();
   try {

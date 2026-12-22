@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RefLint · IJVSS reference review</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/workspace.js"></script>
+<script defer src="/taskpane.js"></script>
+<script defer src="/web.js"></script>
+</head>
+<body id="workspace" data-mode="web">
+<header><div class="wrap row"><div class="brand"><img src="/icon.svg" alt="" width="35" height="35">RefLint <span>IJVSS</span></div>
+  <div class="row"><span class="badge" id="mode">Offline</span><button id="help">Help</button></div>
+</div></header>
+<main class="wrap">
+  <div id="setup">
+    <h1>Review references</h1>
+    <p class="lead">Check IJVSS formatting and publication details, then choose what to change.</p>
+    <div class="start">
+      <section class="panel input" aria-label="Reference input">
+        <div class="switch" role="group" aria-label="Input method">
+          <button id="files-tab" aria-pressed="true" aria-controls="upload">Word documents</button>
+          <button id="paste-tab" aria-pressed="false" aria-controls="paste">Paste text</button>
+        </div>
+        <div id="upload">
+          <div id="drop">
+            <svg width="64" height="64" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="8" y="10" width="37" height="48" rx="6" fill="#dbd5fb" transform="rotate(-12 26 34)"/>
+              <path d="M23 6h21l11 11v34a5 5 0 0 1-5 5H23a5 5 0 0 1-5-5V11a5 5 0 0 1 5-5Z" stroke="currentColor" stroke-width="2" fill="white"/>
+              <path d="M43 7v11h11M26 26h20m-20 8h15m-15 8h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="50" cy="47" r="13" fill="#4938ad"/><path d="M50 41v12m-6-6h12" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+            <strong id="drop-label">Drop Word files here</strong>
+            <span class="hint">.docx · Up to 20 MB each</span>
+            <input id="files" type="file" multiple accept=".docx" hidden>
+            <button id="choose">Choose files</button>
+          </div>
+          <ul id="filenames" aria-label="Selected files"></ul>
+          <p class="hint">Use a separate <b>References</b> heading and one reference per paragraph.</p>
+        </div>
+        <div id="paste" hidden>
+          <label for="text" class="label">References</label>
+          <textarea id="text" rows="9" spellcheck="false" autocomplete="off" placeholder="Paste one reference per line…"></textarea>
+          <p class="hint">One reference per line. Plain text has no italics to check.</p>
+        </div>
+        <button class="link" id="example">Try an example →</button>
+      </section>
+      <section class="panel settings" aria-labelledby="settings-heading">
+        <h2 id="settings-heading">Scan settings</h2>
+        <label for="engine" class="label">Reference parser</label>
+<select id="engine">
+  <option value="local">RefLint · Local</option>
+  <option value="crf">RefLint + GROBID CRF</option>
+  <option value="deep">RefLint + GROBID deep learning</option>
+</select>
+<p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
+<label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
+<label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also send unresolved titles without a DOI</label>
+<p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
+        <button id="scan" class="primary">Scan references</button>
+        <p class="hint">Read-only scan. Your original stays untouched.</p>
+      </section>
+    </div>
+  </div>
+  <div class="row" id="progress" hidden><progress id="meter" aria-label="References checked"></progress><button id="cancel">Cancel scan</button></div>
+  <p id="status" role="status" tabindex="-1"></p>
+  <div id="session" hidden>
+    <div class="row session-top">
+      <div><button id="restart" class="link">← Back to input</button><h1 id="review-heading" tabindex="-1">Reference review</h1>
+      <p class="hint" id="info"></p></div>
+      <div class="row"><button id="report">Export report</button><button id="download" class="primary">Download copy</button></div>
+    </div>
+    <div class="row batch"><label id="document-picker" hidden>Document<select id="document"></select></label>
+      <span id="selected" role="status"></span><button id="select-minor">Select safe punctuation</button><button id="reset-selection">Clear selection</button>
+    </div>
+    <p id="export-status" role="status"></p>
+  </div>
+  <section id="review-tools" aria-label="Review workspace" hidden>
+  <div id="summary" role="group" aria-label="Filter references"></div>
+  <div class="split">
+    <section class="queue panel" aria-label="Reference list">
+      <div class="filters">
+        <input type="search" id="query" aria-label="Search references" placeholder="Search references…">
+        <select id="narrow" aria-label="Filter by field or finding"></select>
+      </div>
+      <div class="row page"><span id="queue-count" role="status"></span>
+        <button id="page-back" aria-label="Previous page">‹</button><button id="page-next" aria-label="Next page">›</button>
+      </div>
+      <ol id="results"></ol>
+    </section>
+    <article class="panel" id="detail" aria-label="Reference details"></article>
+  </div>
+</section>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <h2 id="guide-title">Reviewing with RefLint</h2>
+  <p>Scan one or more Word documents, or paste plain text. Select a reference to see the original, proposed edits and evidence.</p>
+  <p><b>Formatting</b> follows IJVSS. Tick changes to preview them. Only selected edits go into your download. For a manual check, edit the original in Word and rescan.</p>
+  <p><b>Verification</b> compares printed fields. Online checks are optional. A DOI match alone cannot confirm every field.</p>
+  <p>Use Tab to move, Enter to open a reference and Space to select an edit. Marking a reference reviewed tracks progress only.</p>
+  <p>Documents stay in memory on this computer. Download your reviewed copy and JSON report for each file before leaving. Closing the page clears the session.</p>
+  <form method="dialog"><button class="primary">Close help</button></form>
+</dialog>
+</body></html>

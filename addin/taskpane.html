@@ -1,39 +1,67 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RefLint</title><link rel="stylesheet" href="/style.css">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RefLint · IJVSS reference review</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="/config.js"></script>
 <script defer src="/review.js"></script>
-<script defer src="/taskpane.js"></script></head>
-<body><main><header><h1>Reference review</h1><button id="scan" class="primary" disabled>Scan references</button></header>
-<p id="status" role="status"></p>
-<label for="engine">Reference extraction</label>
+<script defer src="/workspace.js"></script>
+<script defer src="/taskpane.js"></script>
+</head>
+<body class="word">
+<main>
+  <div class="brand"><img src="/icon.svg" alt="" width="35" height="35">RefLint <span>IJVSS</span></div>
+  <h1>Reference review</h1>
+  <details class="panel controls">
+    <summary>Scan settings</summary>
+    <label for="engine" class="label">Reference parser</label>
 <select id="engine">
-  <option value="">Rules only</option>
-  <option value="crf">GROBID CRF (lower memory)</option>
-  <option value="deep">GROBID deep learning (CPU)</option>
+  <option value="local">RefLint · Local</option>
+  <option value="crf">RefLint + GROBID CRF</option>
+  <option value="deep">RefLint + GROBID deep learning</option>
 </select>
-<label id="online-option" hidden><input id="online" type="checkbox"> Check supplied DOIs with Crossref during extraction</label>
-<label id="search-option" hidden><input id="search-titles" type="checkbox"> Also send unresolved titles without a DOI to Crossref</label>
-<label><input id="auto-minor" type="checkbox" checked> Automatically fix safe punctuation errors during scan</label>
-<section id="review-tools" hidden>
-<div class="toolbar" role="group" aria-label="Filter references" id="summary"></div>
-<p id="queue-count" aria-live="polite"></p>
-</section>
-<section id="markup-tools" class="markup-tools" aria-labelledby="markup-heading" hidden>
-  <h2 id="markup-heading">Document markup</h2>
-  <div class="actions">
-    <button id="apply" disabled>Apply markup</button>
-    <button id="clear-markup" disabled>Clear RefLint markup</button>
+<p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
+<label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
+<label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also send unresolved titles without a DOI</label>
+<p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
+    <label><input id="auto-minor" type="checkbox" autocomplete="off">Apply safe punctuation during the scan</label>
+  </details>
+  <button id="scan" class="primary" disabled>Scan references</button>
+  <p id="status" role="status">Connecting to Word…</p>
+  <details id="markup-tools" class="panel controls" hidden>
+    <summary>Document highlights</summary>
+    <div class="row">
+      <button id="apply" disabled>Apply markup</button>
+      <button id="clear-markup" disabled>Clear RefLint markup</button>
+    </div>
+    <p class="hint">Red indicates a DOI mismatch, yellow a formatting issue and cyan a review. Clear removes only tracked RefLint highlights.</p>
+  </details>
+  <details id="corrections" class="panel controls" hidden>
+    <summary>DOI corrections</summary>
+    <p class="hint">This separate online action sends bibliographic queries to Crossref. You approve each correction.</p>
+    <button id="lookup-dois" disabled>Find and verify DOIs</button>
+    <p id="lookup-status" role="status"></p>
+    <div id="proposal-list"></div>
+  </details>
+  <section id="review-tools" aria-label="Review workspace" hidden>
+  <div id="summary" role="group" aria-label="Filter references"></div>
+  <div class="split">
+    <section class="queue panel" aria-label="Reference list">
+      <div class="filters">
+        <input type="search" id="query" aria-label="Search references" placeholder="Search references…">
+        <select id="narrow" aria-label="Filter by field or finding"></select>
+      </div>
+      <div class="row page"><span id="queue-count" role="status"></span>
+        <button id="page-back" aria-label="Previous page">‹</button><button id="page-next" aria-label="Next page">›</button>
+      </div>
+      <ol id="results"></ol>
+    </section>
+    <article class="panel" id="detail" aria-label="Reference details"></article>
   </div>
-  <p class="markup-help">Clear removes highlights tracked by RefLint. Older untracked highlights must be reviewed and removed in Word.</p>
-  <ul class="legend" aria-label="Highlight colors"><li class="mismatch">DOI mismatch</li><li class="formatting">Formatting</li><li class="review">Needs review</li></ul>
 </section>
-<section id="corrections" hidden><h2>DOI corrections</h2>
-  <p class="markup-help">Verified DOI suggestions appear here for your approval.</p>
-  <button id="lookup-dois" disabled>Find and verify DOIs</button>
-  <p id="lookup-status" role="status"></p>
-  <div id="proposal-list"></div>
-</section>
-<ol id="results"></ol>
-</main></body></html>
+</main>
+</body></html>

@@ -1,0 +1,246 @@
+let pasteMode = false;
+let files = [];
+let reports = [];
+let running;
+const picker = byId('document');
+const upload = byId('files');
+const textInput = byId('text');
+const exportStatus = byId('export-status');
+const scanSettings = byId('setup');
+
+function switchMode(paste) {
+  pasteMode = paste;
+  byId('upload').hidden = paste;
+  byId('paste').hidden = !paste;
+  byId('files-tab').setAttribute('aria-pressed', String(!paste));
+  byId('paste-tab').setAttribute('aria-pressed', String(paste));
+  statusLine.textContent = '';
+}
+
+function setFiles(incoming) {
+  if (incoming.some(file => !/\.docx$/i.test(file.name) || !file.size || file.size > 20 * 1024 * 1024)) {
+    statusLine.textContent = 'Choose non-empty .docx files up to 20 MB each.';
+    statusLine.focus();
+    return;
+  }
+  files = incoming;
+  statusLine.textContent = '';
+  byId('drop-label').textContent = files.length ? files.length + ' selected' : 'Drop Word files here';
+  byId('choose').textContent = files.length ? 'Change files' : 'Choose files';
+  byId('filenames').replaceChildren(...files.map((file, index) => {
+    const li = element('li', file.name, 'row');
+    const remove = control('Remove', () => {
+      setFiles(files.filter(item => item !== file));
+      byId('choose').focus();
+    }, 'link');
+    remove.setAttribute('aria-label', 'Remove file ' + (index + 1) + ', ' + file.name);
+    li.append(remove);
+    return li;
+  }));
+}
+
+byId('help').onclick = () => byId('guide').showModal();
+byId('files-tab').onclick = () => switchMode(false);
+byId('paste-tab').onclick = () => switchMode(true);
+byId('choose').onclick = () => upload.click();
+upload.onchange = () => { if (upload.files.length) setFiles([...upload.files]); upload.value = ''; };
+const drop = byId('drop');
+drop.ondragover = event => { event.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = event => {
+  event.preventDefault();
+  drop.classList.remove('over');
+  setFiles([...event.dataTransfer.files]);
+};
+byId('example').onclick = () => {
+  if (textInput.value.trim() && !confirm('Replace the pasted text with example references?')) return;
+  switchMode(true);
+  textInput.value = [
+    'A. Rao. 2024, Road safety in cities, Transport Dynamics, 15, 12–23',
+    'M. Lin and B. Roy. 2022. Lightweight vehicle frames, IEEE Access, 8(2), 004512.',
+    'F. Costa. 2023. Adaptive vehicle control, Journal of Transport, 21, 37–48.',
+    'S. Roy. 2021. Wind tunnel testing, Proc. AeroTech Congress, Brighton, UK.',
+    'N. Das. 2020. Advances in braking, IEEE Access, 7, 95–84.'
+  ].join('\n');
+  textInput.focus();
+};
+function updateMode() {
+  byId('mode').textContent = online.checked ? 'Crossref enabled' : 'Offline';
+}
+engine.addEventListener('change', updateMode);
+online.addEventListener('change', updateMode);
+online.checked = searchTitles.checked = false;
+
+function selectDocument() {
+  lastScan = reports[picker.selectedIndex];
+  exportStatus.textContent = '';
+  byId('info').textContent = lastScan.name + ' · ' + lastScan.references.length + ' references · ' +
+    lastScan.engine + (lastScan.file ? '' : ' · Text only');
+  byId('download').textContent = lastScan.file ? 'Download Word copy' : 'Download text';
+  resetView();
+  renderSummary();
+  render();
+}
+picker.onchange = selectDocument;
+
+function selectedOps(ref) {
+  return ref.extraction.glassbox.operations.filter(op => op.selected);
+}
+
+function updateSelection() {
+  const count = lastScan.references.reduce((sum, ref) => sum + selectedOps(ref).length, 0);
+  byId('selected').textContent = count + (count === 1 ? ' change selected' : ' changes selected');
+  byId('reset-selection').disabled = !count;
+  byId('select-minor').disabled = !lastScan.references.some(ref => !ref.protected &&
+    ref.extraction.glassbox.operations.some(op => op.action === 'auto' && op.change && !op.selected));
+  exportStatus.textContent = '';
+}
+
+function bulk(select) {
+  for (const ref of lastScan.references) {
+    for (const op of ref.extraction.glassbox.operations) {
+      if (!select) op.selected = false;
+      else if (op.action === 'auto' && op.change && !ref.protected) op.selected = true;
+    }
+  }
+  updateSelection();
+  render();
+  byId('review-heading').focus();
+}
+byId('select-minor').onclick = () => bulk(true);
+byId('reset-selection').onclick = () => bulk(false);
+
+byId('restart').onclick = () => {
+  if (reports.some(data => data.references.some(ref => ref.done || selectedOps(ref).length)) &&
+      !confirm('Leave this review? All document selections and review progress will be cleared.')) return;
+  reports = [];
+  lastScan = null;
+  visible = [];
+  picker.replaceChildren();
+  results.replaceChildren();
+  byId('detail').replaceChildren();
+  byId('session').hidden = byId('review-tools').hidden = true;
+  statusLine.textContent = '';
+  scanSettings.hidden = false;
+  button.focus();
+};
+
+byId('cancel').onclick = () => running?.abort();
+
+async function readInput(file, signal) {
+  const lines = file ? [] : textInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!file && /^references\s*[:.]?$/i.test(lines[0])) lines.shift();
+  const response = await fetch(file ? '/document' : '/scan', {
+    method: 'POST', signal,
+    headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json'},
+    body: file || JSON.stringify({paragraphs: ['References', ...lines]})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Could not read these references.');
+  return data;
+}
+
+button.onclick = async () => {
+  if (running) return;
+  if (pasteMode ? !textInput.value.trim() : !files.length) {
+    statusLine.textContent = pasteMode ? 'Paste references first, one per line.' : 'Choose a Word file or switch to Paste text.';
+    (pasteMode ? textInput : byId('choose')).focus();
+    return;
+  }
+  const inputs = pasteMode ? [null] : files;
+  running = new AbortController();
+  reports = [];
+  picker.replaceChildren();
+  const failures = [];
+  scanSettings.hidden = true;
+  byId('progress').hidden = false;
+  byId('cancel').focus();
+  try {
+    for (const file of inputs) {
+      const name = file?.name || 'Pasted references';
+      byId('meter').removeAttribute('value');
+      statusLine.textContent = 'Reading ' + name + '…';
+      try {
+        const data = await readInput(file, running.signal);
+        byId('meter').max = data.references.length;
+        await extractReferences(data, [], running);
+        if (data.references.some(ref => !ref.extraction?.glassbox)) throw new Error('Incomplete review. Scan again.');
+        reports.push({...data, file, name});
+        picker.add(new Option(name, String(reports.length - 1)));
+      } catch (error) {
+        if (running.signal.aborted) throw error;
+        failures.push(name + ' — ' + (error instanceof TypeError ? 'Cannot reach RefLint. Check the local server.' : error.message));
+      }
+    }
+    statusLine.textContent = failures.join(' ');
+    if (reports.length) {
+      byId('document-picker').hidden = reports.length < 2;
+      byId('session').hidden = false;
+      selectDocument();
+      byId('review-heading').focus();
+    } else {
+      scanSettings.hidden = false;
+      statusLine.focus();
+    }
+  } catch (error) {
+    reports = [];
+    scanSettings.hidden = false;
+    statusLine.textContent = running.signal.aborted ? 'Scan cancelled. No files were changed.' : error.message;
+    button.focus();
+  } finally {
+    running = null;
+    byId('progress').hidden = true;
+  }
+};
+
+function save(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = element('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function stem(data) {
+  return data.file ? data.name.replace(/\.docx$/i, '') : 'References';
+}
+
+byId('report').onclick = () => {
+  const data = {document: lastScan.name, engine: lastScan.engine, online: online.checked,
+    searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
+      number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
+      protected: ref.protected, extraction: ref.extraction
+    }))};
+  save(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}), stem(lastScan) + '-report.json');
+  exportStatus.textContent = 'JSON report prepared with original text, checks and selected changes.';
+};
+
+byId('download').onclick = async () => {
+  const data = lastScan;
+  const controls = [byId('session'), byId('review-tools')];
+  controls.forEach(node => { node.inert = true; });
+  statusLine.textContent = 'Preparing a separate copy…';
+  try {
+    if (!data.file) {
+      const text = data.references.map(ref => transformed(ref).map(p => p.text).join('')).join('\r\n');
+      save(new Blob([text], {type: 'text/plain;charset=utf-8'}), stem(data) + '-reviewed.txt');
+    } else {
+      const choices = data.references.filter(ref => selectedOps(ref).length).map(ref => ({
+        index: ref.paragraph_index, text: ref.text,
+        items: selectedOps(ref).map(({rule, start, end}) => ({rule, start, end}))
+      }));
+      const selection = new Blob([JSON.stringify(choices)]);
+      const response = await fetch('/export', {method: 'POST', body: new Blob([selection, data.file]),
+        headers: {'Selection-Bytes': String(selection.size), 'Content-Type': 'application/octet-stream'}});
+      if (!response.ok) throw new Error((await response.json()).error);
+      save(await response.blob(), stem(data) + '-reviewed.docx');
+    }
+    exportStatus.textContent = 'Copy prepared. The original is unchanged.';
+  } catch (error) { exportStatus.textContent = 'Download failed. ' + error.message; }
+  finally {
+    controls.forEach(node => { node.inert = false; });
+    byId('download').focus();
+    if (statusLine.textContent === 'Preparing a separate copy…') statusLine.textContent = '';
+  }
+};

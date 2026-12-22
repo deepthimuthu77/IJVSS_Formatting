@@ -4,19 +4,17 @@ RefLint checks and formats the references section of IJVSS manuscripts. The
 project has two deliverables: a Word task pane and a local-first web interface
 for uploading `.docx` files and downloading a reviewed copy.
 
-Both interfaces use the same Python validation engine. Manuscripts are not
-stored permanently; uploaded files and temporary results are deleted when a
-processing session ends.
+Both interfaces use the same Python validation engine. To get started
+without Word, [launch the local workspace](#local-web-interface) and choose
+**Try an example**. The local server processes uploads in memory.
 
 ## What it checks
 
 - Journal/article, conference, book, chapter, thesis and technical-report types.
 - Author punctuation, title separators and final full stops.
-- Journal, book and proceedings italics and approved abbreviations.
+- Direct italic formatting on identifiable journal, book and proceedings spans.
 - Volume, issue, page-range and article-number format.
-- ISBN priority when page ranges are available.
 - DOI syntax, hidden characters, HTTPS normalization and metadata matches.
-- Missing, duplicate, uncited and incorrectly numbered references.
 
 Crossref is used for DOI and bibliographic verification. A local SQLite cache
 reduces repeated requests. Crossref metadata is evidence for identity; IJVSS
@@ -24,9 +22,10 @@ rules remain the source of formatting decisions.
 
 ## Correction levels
 
-- **Automatic:** safe punctuation, spacing and DOI normalization.
-- **Suggested:** journal abbreviation, italics, volume/issue and
-  article-number changes, shown for editor approval.
+- **Opt-in corrections** cover safe punctuation changes.
+- **Editor approval** covers italics. Other suggestions, including DOI
+  normalization and volume or article-number formatting, can require a
+  manual edit followed by a rescan.
 - **Review only:** ambiguous type, conflicting metadata, uncertain DOI, or
   page-versus-article-number decisions.
 
@@ -54,9 +53,10 @@ document should have a standalone `References` heading and one reference per
 paragraph.
 
 The pane can apply safe corrections, refresh highlights, clear RefLint markup,
-and navigate to each affected reference. Uncheck automatic corrections for a
-read-only scan. If the ML model is unavailable, rule validation continues to
-work.
+and navigate to each affected reference. Scans start read-only. Select an
+individual fix or italics change to apply it and rescan. Bulk punctuation
+correction is opt-in under **Scan settings**. Complex Word runs can require
+manual editing. The shared parser works with the optional classifier disabled.
 
 ### Optional GROBID extraction
 
@@ -76,16 +76,16 @@ repository root. Each command downloads a pinned image on first use.
 | Higher extraction accuracy on CPU | `docker compose up -d deep` | 18071 |
 | Switch freely between both | `docker compose up -d crf deep` | Both |
 
-Choose **Reference extraction** in the pane before scanning. Changing the
+Choose **Reference parser** under **Scan settings** before scanning. Changing the
 selection applies to the next scan. Both services run on the API host and
 neither requires a GPU. To release memory, use `docker compose stop crf`
 or `docker compose stop deep`. Changing the selection alone does not stop a
 container. If a selected service is down, the pane reports incomplete
-extraction and keeps the ordinary scan findings.
+extraction and keeps the ordinary scan findings. In the browser, switch to
+**RefLint · Local** and try again. A failed file does not block the rest of a batch.
 
-Extraction reads the final reference text after the optional punctuation
-passes. The additional review is read-only. Clear the automatic punctuation
-checkbox for a read-only scan. If you enable **Check supplied DOIs**, RefLint
+Word rescans after each punctuation pass. If you enable
+**Verify printed DOIs with Crossref**, RefLint
 looks up the printed identifiers in its cache and sends uncached identifiers
 to Crossref while GROBID parses the text. Without that option no online
 requests are made by extraction. References without a DOI use local rules
@@ -106,10 +106,10 @@ be equivalent even when the page range disagrees. An issue omitted in print
 stays omitted. DOI identity, source formatting and editorial approval remain
 separate checks. An identity conflict always stays in review.
 
-With either GROBID variant, the pane shows one glassbox per reference.
-**Formatting review** covers disputed operations and edits needing approval.
-**Verification review** covers unresolved bibliographic evidence.
-**Any human review** counts their union once. Preview-only suggestions may
+Both interfaces show one review panel per reference.
+**Formatting** covers disputed operations and edits needing approval.
+**Verification** covers unresolved bibliographic evidence.
+**Needs review** counts their union once. Preview-only suggestions may
 still take a manual action even when there is no unresolved decision.
 
 The extraction response includes a `glassbox` with `operations`, `omitted`,
@@ -134,22 +134,49 @@ An ambiguous year or different surname remains a verification concern.
 
 A `linked` formatting warning points to a shared verification task. Its
 original scan finding and field evidence remain available for diagnosis.
-The **Review or preview action** filter includes suggestions awaiting manual
-action, even when no unresolved editorial decision remains. The API exposes
-this broader count through the per-reference `glassbox.needs_action` flag.
+The **Changes** filter includes selectable edits and preview suggestions.
+The API exposes pending approvals, disputes and previews through
+`glassbox.needs_action`. Safe punctuation changes alone do not require review.
 
 ## Local web interface
 
-The web interface will provide the same workflow without Word:
+From the repository root in PowerShell, run the first two commands once.
 
-```text
-Upload .docx → scan locally → review corrections → download .docx
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:PYTHONPATH = "src"
+.\.venv\Scripts\python.exe -m reflint.addin_api --web --port 8767
 ```
 
-It will support single and batch uploads, offline rule checks, optional online
-Crossref verification, confidence filters, per-reference approval, and a
-downloadable audit report. No hosted service is required for local processing.
-Netlify and Render remain optional demo/deployment targets only.
+Open [RefLint on this computer](http://127.0.0.1:8767/). On macOS or Linux
+use `PYTHONPATH=src .venv/bin/python -m reflint.addin_api --web --port 8767`
+after installing the requirements. Stop the server with Ctrl+C. The browser
+mode binds to loopback, rejects cross-origin requests and loads local assets.
+The HTTPS Word server and hosted configurations do not serve upload routes.
+
+1. Choose one or more ordinary .docx files (20 MB each) or paste one
+   citation per line. Documents need a standalone References heading and
+   one citation per body paragraph. Plain text has no italic information.
+2. Scan locally or opt into the extra checks above. In a batch, choose
+   the document to review. Search by text or reference number, or filter by
+   disputed field, high-confidence edits, review status or findings.
+3. Compare formatting and verification separately. Open **Field evidence**
+   to see the readings, agreements, omissions and unresolved details.
+   Tab moves between controls, Enter opens a reference and Space toggles
+   a change. **Mark reviewed** tracks progress without approving any edits.
+4. Select individual changes or all eligible punctuation in this document.
+   Preview them and download a separate copy. The server rechecks every
+   Word selection offline and refuses stale or overlapping changes. Complex
+   paragraphs containing fields, links, annotations or tracked edits can be
+   read-only. Review inherited styles and references inside tables in Word.
+5. **Export report** saves a JSON file containing the original references,
+   evidence and selections. Download each document and report separately
+   before leaving. Closing the page discards the review session. Online
+   metadata queries and responses use the existing local SQLite cache.
+
+The first scan is read-only. A download without any selections returns
+the original Word file. For pasted references the download is plain text.
 
 ## Repository layout
 
@@ -169,6 +196,15 @@ and temporary uploads are ignored and are not part of the deliverable.
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests
 node --test tests/review_markup.test.cjs
+```
+
+Optional browser checks use an installed Chrome, the running local workspace
+on port 8767 and temporary test packages. In PowerShell run
+
+```powershell
+npm install --prefix "$env:TEMP\reflint-ui-tests" --ignore-scripts playwright-core axe-core
+$env:NODE_PATH = "$env:TEMP\reflint-ui-tests\node_modules"
+node --test tests/workspace.browser.cjs
 ```
 
 Inspect one document as structured findings:
@@ -191,5 +227,5 @@ timeouts, retries, caching and an offline fallback.
 
 The logistic-regression model is used only when deterministic reference-type
 rules are uncertain. It does not override formatting rules or metadata
-verification. A prediction below the confidence threshold is shown as a
-suggestion rather than applied automatically.
+verification. Predictions at or above 0.75 are labelled as suggestions.
+Lower scores are withheld. Use `--no-ml` to disable the optional classifier.

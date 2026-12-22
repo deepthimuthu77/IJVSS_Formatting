@@ -1,4 +1,4 @@
-"""Local HTTPS server for the Word task pane."""
+"""Serve the Word task pane or the loopback-only browser workspace."""
 import argparse
 import json
 import logging
@@ -74,7 +74,7 @@ def load_doi_titles(path):
     return titles
 
 
-def scan(paragraphs, fallback=None, doi_titles=None):
+def scan(paragraphs, fallback=None, doi_titles=None, *, individual=False):
     if not isinstance(paragraphs, list) or len(paragraphs) > 5000:
         raise ValueError('Expected an array of document paragraphs (maximum 5000).')
     import re
@@ -105,7 +105,7 @@ def scan(paragraphs, fallback=None, doi_titles=None):
         text = text_value.strip()
         if not text:
             continue
-        if re.match(r'^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b', text, re.I):
+        if not individual and re.match(r'^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b', text, re.I):
             break
         observed = None
         if isinstance(supplied_flags, list) and len(supplied_flags) == len(text_value):
@@ -145,6 +145,26 @@ def scan(paragraphs, fallback=None, doi_titles=None):
 
 
 class Handler(BaseHTTPRequestHandler):
+    @property
+    def web(self):
+        return getattr(self.server, 'web', False)
+
+    def local_request(self):
+        host = self.headers.get('Host')
+        port = self.server.server_port
+        return (host in (f'127.0.0.1:{port}', f'localhost:{port}')
+                and self.headers.get('Origin', 'http://' + str(host)) == 'http://' + str(host))
+
+    def log_request(self, *args):
+        # Do not log paths, query strings or manuscript identifiers.
+        pass
+
+    def end_headers(self):
+        if self.web:
+            self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header('X-Content-Type-Options', 'nosniff')
+        super().end_headers()
+
     def _json(self, code, payload):
         data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
         self.send_response(code)
@@ -152,21 +172,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         origin = self.headers.get('Origin')
-        if origin:
+        if origin and not self.web:
             self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Vary', 'Origin')
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
+        if self.web and not self.local_request():
+            return self._json(403, {'error': 'Open RefLint on localhost.'})
         route = urlparse(self.path).path
         assets = {'/': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/taskpane.html': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/taskpane.js': ('taskpane.js', 'text/javascript; charset=utf-8'),
+                  '/workspace.js': ('workspace.js', 'text/javascript; charset=utf-8'),
                   '/review.js': ('review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
                   '/style.css': ('style.css', 'text/css; charset=utf-8'),
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
+        if self.web:
+            assets['/'] = ('web.html', 'text/html; charset=utf-8')
+            assets['/web.js'] = ('web.js', 'text/javascript; charset=utf-8')
         if route == '/health':
             return self._json(200, {'status': 'ok',
                                     'ml_fallback_enabled': self.server.reference_type_fallback is not None,
@@ -183,6 +209,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
+        if self.web and (not self.local_request() or self.headers.get_content_type() not in
+                         ('application/json', 'application/octet-stream')):
+            return self._json(403, {'error': 'Use the local RefLint workspace.'})
+        if self.web and route in ('/document', '/export'):
+            return self.document(route)
         if route not in ('/scan', '/proposals', '/extract'):
             return self._json(404, {'error': 'Not found'})
         try:
@@ -198,15 +229,54 @@ class Handler(BaseHTTPRequestHandler):
                                   italics=payload.get('italics'), doi_titles=self.server.doi_titles)
                 except ConnectionError as exc:
                     return self._json(503, {'error': str(exc)})
+                # A Word export replays its selection offline, even after an online scan.
+                if self.web and (payload.get('online') or payload.get('engine') != 'local'):
+                    for text, flags, row in zip(payload['texts'], payload.get('italics') or [], rows):
+                        if flags is None:
+                            continue
+                        local, = review([text], 'local', None, italics=[flags])
+                        allowed = [(op['rule'], op.get('change')) for op in local['glassbox']['operations']]
+                        for op in row['glassbox']['operations']:
+                            if 'change' in op and (op['rule'], op['change']) not in allowed:
+                                del op['change']
+                                op['manual_only'] = True
                 return self._json(200, {'results': rows})
             if route == '/scan':
                 return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
-                                            self.server.doi_titles))
+                                            self.server.doi_titles, individual=self.web))
             return self._json(200, {'proposals': propose(payload.get('references'), self.server.doi_cache)})
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             return self._json(400, {'error': str(exc)})
 
+    def document(self, route):
+        from .document import MAX_FILE, process
+
+        def inspect(paragraphs):
+            return scan(paragraphs, self.server.reference_type_fallback, self.server.doi_titles)
+
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            size = int(self.headers.get('Selection-Bytes', '0'))
+            if not 0 < length - size <= MAX_FILE or not 0 <= size <= MAX_BODY:
+                raise ValueError('Document or selection is too large.')
+            if route == '/document':
+                return self._json(200, process(self.rfile.read(length), inspect))
+            selections = json.loads(self.rfile.read(size))
+            if not isinstance(selections, list):
+                raise ValueError('Choose changes before exporting.')
+            data = process(self.rfile.read(length-size), inspect, selections)
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            return self._json(400, {'error': str(exc)})
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_OPTIONS(self):
+        if self.web:
+            return self._json(403, {'error': 'Cross-origin access is disabled.'})
         self.send_response(204)
         self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
         self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
@@ -221,6 +291,7 @@ def main():
     parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8765')))
     parser.add_argument('--host', default=os.environ.get('HOST', '127.0.0.1'))
     parser.add_argument('--no-tls', action='store_true', help='Run plain HTTP behind a managed HTTPS proxy')
+    parser.add_argument('--web', action='store_true', help='Open the local browser workflow on loopback')
     parser.add_argument('--model', type=Path, default=DEFAULT_MODEL,
                         help='Trusted 10,000-work reference-type model artifact')
     parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
@@ -228,7 +299,10 @@ def main():
                         default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),
                         help='Read-only Crossref SQLite cache for DOI title checks')
     args = parser.parse_args()
+    if args.web:
+        args.host, args.no_tls = '127.0.0.1', True
     server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server.web = args.web
     scheme = 'http'
     if not args.no_tls:
         if not args.cert or not args.key:
@@ -240,7 +314,7 @@ def main():
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     server.doi_titles = load_doi_titles(args.doi_cache)
     server.doi_cache = args.doi_cache
-    print(f'RefLint add-in server: {scheme}://{args.host}:{args.port}', flush=True)
+    print(f'RefLint: {scheme}://{args.host}:{args.port}', flush=True)
     server.serve_forever()
 
 
