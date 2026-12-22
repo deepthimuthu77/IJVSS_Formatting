@@ -66,6 +66,14 @@ proposed edit to apply it and rescan. Bulk punctuation
 correction is opt-in under **Scan settings**. Complex Word runs can require
 manual editing. The shared parser works with the optional classifier disabled.
 
+The Word API accepts browser requests from the local HTTPS pane by default.
+For a separately hosted pane set `REFLINT_WORD_ORIGINS` on the API to its
+exact HTTPS origin, including a nonstandard port if used. Separate multiple
+origins with commas and omit trailing slashes. Configure the API address
+in `addin/config.js`. Keep the local upload service on loopback. For remote use,
+place the Word API behind an authenticated HTTPS gateway with request limits.
+The origin check does not authenticate clients.
+
 ### Optional GROBID extraction
 
 The built-in parser reads the printed authors, date, title, source and

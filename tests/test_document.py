@@ -84,6 +84,7 @@ class ExportTests(TestCase):
 class LocalWebTests(TestCase):
     def setUp(self):
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.server = server
         server.web = True
         server.doi_titles = {}
         server.doi_cache = server.reference_type_fallback = None
@@ -92,6 +93,31 @@ class LocalWebTests(TestCase):
         self.addCleanup(server.shutdown)
         self.client = HTTPConnection(*server.server_address, timeout=5)
         self.addCleanup(self.client.close)
+
+    def test_word_requests_only_allow_the_configured_pane(self):
+        self.server.web = False
+        self.server.word_origins = {'https://pane.example.org'}
+        for origin, status in [('https://pane.example.org', 204), ('null', 403),
+                               ('https://unrelated.example.org', 403)]:
+            headers = {'Origin': origin, 'Content-Type': 'application/json'}
+            self.client.request('OPTIONS', '/extract', headers=headers)
+            response = self.client.getresponse()
+            self.assertEqual(response.status, status)
+            self.assertEqual(response.getheader('Access-Control-Allow-Origin'),
+                             origin if status == 204 else None)
+            response.read()
+            body = json.dumps(dict(texts=[TEXT], engine='local'))
+            self.client.request('POST', '/extract', body, headers)
+            response = self.client.getresponse()
+            self.assertEqual(response.status, 200 if status == 204 else 403)
+            response.read()
+
+    def test_invalid_flags_cannot_authorize_edits(self):
+        body = json.dumps(dict(texts=[TEXT], engine='local', italics=[['false']*len(TEXT)]))
+        self.client.request('POST', '/extract', body, {'Content-Type': 'application/json'})
+        response = self.client.getresponse()
+        self.assertEqual(response.status, 400)
+        self.assertIn('Italics', json.load(response)['error'])
 
     def test_same_origin_offline_scan_and_export(self):
         self.client.request('GET', '/')

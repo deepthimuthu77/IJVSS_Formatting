@@ -2,7 +2,7 @@ services:
   - type: web
     name: reflint-api
     runtime: python
-    buildCommand: ""
+    buildCommand: "python3 -m pip install -r requirements.txt"
     startCommand: "PYTHONPATH=src python3 -m reflint.addin_api --host 0.0.0.0 --no-tls"
     healthCheckPath: /health
     envVars:

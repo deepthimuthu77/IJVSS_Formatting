@@ -140,7 +140,8 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             for v in links):
         raise ValueError('Hyperlinks must align with the supplied references.')
     if (not isinstance(italics, list) or len(italics) != len(texts)
-            or any(flags is not None and (not isinstance(flags, list) or len(flags) != len(text))
+            or any(flags is not None and (not isinstance(flags, list) or len(flags) != len(text)
+                                           or any(f is not None and type(f) is not bool for f in flags))
                    for flags, text in zip(italics, texts))):
         raise ValueError('Italics must align with the supplied references.')
     results = []

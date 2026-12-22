@@ -146,6 +146,8 @@ def scan(paragraphs, fallback=None, doi_titles=None, *, individual=False):
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 30
+
     @property
     def web(self):
         return getattr(self.server, 'web', False)
@@ -155,6 +157,20 @@ class Handler(BaseHTTPRequestHandler):
         port = self.server.server_port
         return (host in (f'127.0.0.1:{port}', f'localhost:{port}')
                 and self.headers.get('Origin', 'http://' + str(host)) == 'http://' + str(host))
+
+    def word_origin(self):
+        origin = self.headers.get('Origin')
+        port = self.server.server_port
+        return (not self.web and origin is not None and
+                (origin in (f'https://localhost:{port}', f'https://127.0.0.1:{port}')
+                 or origin in getattr(self.server, 'word_origins', ())))
+
+    def reject_request(self):
+        # Drain small requests before closing so Windows clients receive the error.
+        length = self.headers.get('Content-Length', '')
+        if length.isascii() and length.isdigit() and len(length) <= 5 and int(length) <= 65536:
+            self.rfile.read(int(length))
+        return self._json(403, {'error': 'Use the configured RefLint workspace.'})
 
     def log_request(self, *args):
         # Do not log paths, query strings or manuscript identifiers.
@@ -173,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Cache-Control', 'no-store')
         origin = self.headers.get('Origin')
-        if origin and not self.web:
+        if self.word_origin():
             self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Vary', 'Origin')
         self.end_headers()
@@ -211,9 +227,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
+        if not self.web and (('Origin' in self.headers and not self.word_origin())
+                             or self.headers.get_content_type() != 'application/json'):
+            return self.reject_request()
         if self.web and (not self.local_request() or self.headers.get_content_type() not in
                          ('application/json', 'application/octet-stream')):
-            return self._json(403, {'error': 'Use the local RefLint workspace.'})
+            return self.reject_request()
         if self.web and route in ('/document', '/export'):
             return self.document(route)
         if route not in ('/scan', '/proposals', '/extract'):
@@ -223,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
             if length <= 0 or length > MAX_BODY:
                 return self._json(413, {'error': 'Document payload is empty or too large.'})
             payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                raise ValueError('A JSON object is required.')
             if route == '/extract':
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),
@@ -274,10 +295,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_OPTIONS(self):
-        if self.web:
+        if not self.word_origin():
             return self._json(403, {'error': 'Cross-origin access is disabled.'})
         self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', '*'))
+        self.send_header('Access-Control-Allow-Origin', self.headers['Origin'])
+        self.send_header('Vary', 'Origin')
         self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type')
         self.end_headers()
@@ -296,12 +318,14 @@ def main():
     parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
     parser.add_argument('--doi-cache', type=Path,
                         default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),
-                        help='Read-only Crossref SQLite cache for DOI title checks')
+                        help='Local SQLite cache for Crossref metadata')
     args = parser.parse_args()
     if args.web:
         args.host, args.no_tls = '127.0.0.1', True
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.web = args.web
+    server.word_origins = {value.strip() for value in os.environ.get('REFLINT_WORD_ORIGINS', '').split(',')
+                           if value.strip().startswith('https://')}
     scheme = 'http'
     if not args.no_tls:
         if not args.cert or not args.key:
