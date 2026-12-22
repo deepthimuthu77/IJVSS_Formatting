@@ -452,3 +452,17 @@ test('Word matches body citations locally and compares similar titles', async t 
   assert.equal(await page.locator('#edit-rows tr').count(), 2);
   assert.deepEqual(leaks, []);
 });
+
+test('library import supports a fresh review without altering an open document', async t => {
+  const page = await open(t, 375);
+  await page.goto(url);
+  await page.click('#library summary');
+  await page.setInputFiles('#library-file', {name: 'refs.bib', mimeType: 'text/plain',
+    buffer: Buffer.from('@article{r, author={Rao, A}, year={2024}, title={Road safety in cities}, journal={Traffic}, pages={1--9}}')});
+  await page.click('#review-library');
+  assert.match(await page.inputValue('#text'), /A\. Rao\. 2024\. Road safety in cities/);
+  await page.click('#scan');
+  await page.getByText('Imported evidence (1)').click();
+  await check(page);
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+});

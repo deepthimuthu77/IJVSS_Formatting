@@ -13,6 +13,7 @@
 <script defer src="/shared/workspace.js"></script>
 <script defer src="/shared/approvals.js"></script>
 <script defer src="/shared/citations.js"></script>
+<script defer src="/shared/library.js"></script>
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/word/taskpane.js"></script>
 </head>
@@ -36,6 +37,18 @@
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
 <label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also search by title for missing DOIs</label>
 <p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
+<details id="library">
+  <summary>Import BibTeX, RIS or CSL JSON</summary>
+  <p class="hint">Compare records by DOI or title. Files stay on this computer. Importing leaves the manuscript unchanged.</p>
+  <label for="library-file">UTF-8 library · Up to 1 MB</label>
+  <input type="file" id="library-file" accept=".bib,.ris,.json">
+  <p id="library-status" class="hint" role="status"></p>
+  <div id="library-tools" hidden>
+    <div class="row"><button class="link" id="clear-library">Clear library</button></div>
+    <input type="search" id="library-query" aria-label="Find imported references" placeholder="Filter imported references">
+    <ol id="library-list"></ol>
+  </div>
+</details>
     <label><input id="auto-minor" type="checkbox" autocomplete="off">Apply safe punctuation during the scan</label>
   </details>
   <button id="scan" class="primary" disabled>Scan references</button>

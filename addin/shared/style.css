@@ -443,3 +443,8 @@ dialog::backdrop { background: #13193462; }
 #citation-report .finding { margin-block: 6px; }
 #citation-report .link { margin-inline: 6px; }
 .attention .citation { display: block; color: var(--ink); }
+#library { margin-top: 8px; border-top: 1px solid var(--line); padding: 5px 0; }
+#library input { font-size: .88rem; }
+#library-list { margin-top: 8px; max-height: 230px; overflow: auto; padding-left: 24px; font-size: .89rem; }
+#library-list li { padding: 6px; border-bottom: 1px solid var(--line); }
+#library-list button { display: block; }

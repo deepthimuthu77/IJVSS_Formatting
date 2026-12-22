@@ -10,6 +10,7 @@
 <script defer src="/shared/client.js"></script>
 <script defer src="/shared/approvals.js"></script>
 <script defer src="/shared/citations.js"></script>
+<script defer src="/shared/library.js"></script>
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/web/web.js"></script>
 </head>
@@ -48,6 +49,18 @@
           <textarea id="text" rows="9" spellcheck="false" autocomplete="off" placeholder="Paste one reference per line…"></textarea>
           <p class="hint">One reference per line. Plain text has no italics to check.</p>
         </div>
+<details id="library">
+  <summary>Import BibTeX, RIS or CSL JSON</summary>
+  <p class="hint">Compare records by DOI or title. Files stay on this computer. Importing leaves the manuscript unchanged.</p>
+  <label for="library-file">UTF-8 library · Up to 1 MB</label>
+  <input type="file" id="library-file" accept=".bib,.ris,.json">
+  <p id="library-status" class="hint" role="status"></p>
+  <div id="library-tools" hidden>
+    <div class="row"><button id="review-library">Review imported references</button><button class="link" id="clear-library">Clear library</button></div>
+    <input type="search" id="library-query" aria-label="Find imported references" placeholder="Filter imported references">
+    <ol id="library-list"></ol>
+  </div>
+</details>
         <button class="link" id="example">Try an example →</button>
       </section>
       <section class="panel settings" aria-labelledby="settings-heading">

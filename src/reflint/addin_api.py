@@ -212,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
+                  '/shared/library.js': ('shared/library.js', 'text/javascript; charset=utf-8'),
                   '/shared/citations.js': ('shared/citations.js', 'text/javascript; charset=utf-8'),
                   '/shared/interaction.js': ('shared/interaction.js', 'text/javascript; charset=utf-8'),
                   '/word/review.js': ('word/review.js', 'text/javascript; charset=utf-8'),
@@ -253,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != 'application/octet-stream':
                 return self.reject_request(415, 'Send a binary Word document.')
             return self.document(route)
-        if route not in ('/scan', '/proposals', '/extract'):
+        if route not in ('/scan', '/proposals', '/extract', '/import'):
             return self._json(404, {'error': 'Not found'})
         if self.headers.get_content_type() != 'application/json':
             return self.reject_request(415, 'Send the scan request as JSON.')
@@ -266,6 +267,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('A JSON object is required.')
             if any(type(payload.get(flag, False)) is not bool for flag in ('online', 'search_titles')):
                 raise ValueError('Verification options must be true or false.')
+            if route == '/import':
+                from .library import import_library
+                return self._json(200, {'records': import_library(payload.get('format'), payload.get('content'))})
             if route == '/extract':
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),

@@ -512,6 +512,7 @@ function renderDetail(ref, index) {
   }
   renderFieldChecks(verify, extraction.review_fields, byId('narrow').value);
   if (extraction.search_status) verify.append(element('p', searchLabel(extraction)));
+  compareLibrary(verify, ref);
   publicationEvidence(verify, ref);
   detail.append(formatting, verify, fieldEvidence(extraction));
   for (const f of ref.findings) {
