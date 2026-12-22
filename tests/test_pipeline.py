@@ -18,6 +18,15 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_fragmented_family_names(self):
+        text = CITED.replace('Rao', 'D u Bois')
+        work = dict(WORK, author=[{'family': 'Du Bois'}])
+        result = reconcile(text, dict(FIELDS, authors=['Bois']), work)
+        self.assertEqual(result['fields']['authors'], ['Du Bois'])
+        self.assertFalse(reconcile(text, result['fields'], work)['recovered_fields'])
+        other = text.replace('D u Bois', 'A. Other and A. D u Bois')
+        self.assertTrue(reconcile(other, FIELDS, work)['review'])
+
     def test_provider_article_number_requires_exact_digits(self):
         text = CITED.replace('45-53', '012034')
         raw = dict(FIELDS, pages='12034')

@@ -55,6 +55,18 @@ TAIL = re.compile(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,; /]+'
                   r'(?P<pages>\d+\s*[-\u2013]\s*\d+)(?:\s*/\s*\d{4})?\.?$')
 
 
+def surname_evidence(prefix, authors):
+    """Require one delimited, initialled printed name per provider surname."""
+    parts = re.split(r',\s*(?:a\s*n\s*d\s+)?|\s+a\s*n\s*d\s+', prefix.strip(' .,'))
+    if not authors or len(parts) != len(authors):
+        return False
+    for part, name in zip(parts, authors):
+        match = re.fullmatch(r'(?:[^\W\d_]\.\s*)+([^.,]+)', part)
+        if not match or not key(name) or key(match[1]) != key(name):
+            return False
+    return True
+
+
 def folded(value):
     return ''.join(c for c in unicodedata.normalize('NFD', key(value))
                    if not unicodedata.combining(c))
@@ -234,7 +246,8 @@ def reconcile(text, extracted, work=None):
             if key(fields.get('title')) != title:
                 fields['title'] = published
             if not equivalent_names and list(map(key, printed_names)) != list(map(key, authors)):
-                if author_prefix(body, authors):
+                if (author_prefix(body, authors)
+                        or (year and surname_evidence(body[:year.start()], authors))):
                     fields['authors'] = authors
                 else:
                     reasons.append('Check author list')
