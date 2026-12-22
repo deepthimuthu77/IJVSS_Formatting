@@ -18,6 +18,15 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_unprinted_issue_stays_absent(self):
+        text = CITED.replace('12(2)', '12')
+        result = reconcile(text, dict(FIELDS, issue=None), WORK)
+        self.assertFalse(result['review'])
+        self.assertIsNone(result['fields']['issue'])
+        self.assertFalse(reconcile(text, result['fields'], WORK)['review'])
+        other = reconcile(CITED.replace('12(2)', '12(3)'), dict(FIELDS, issue='3'), WORK)
+        self.assertIn('Check issue', other['review'])
+
     def test_fragmented_family_names(self):
         text = CITED.replace('Rao', 'D u Bois')
         work = dict(WORK, author=[{'family': 'Du Bois'}])

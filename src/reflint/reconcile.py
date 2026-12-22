@@ -129,6 +129,8 @@ def journal_evidence(body, fields, work):
         expected = str(work.get('page' if k == 'pages' else k) or '')
         if k == 'pages' and tail[k].isdigit():
             expected = str(work.get('article-number') or '')
+        if k == 'issue' and not tail[k] and not fields.get(k):
+            continue  # IJVSS omits an unprinted issue.
         if not (expected.replace('\u2013', '-') == (tail[k] or '').replace('\u2013', '-')
                 == (fields.get(k) or '').replace('\u2013', '-')):
             return False
@@ -269,6 +271,9 @@ def reconcile(text, extracted, work=None):
                 observed = (fields.get(field) or '').replace('\u2013', '-')
                 if expected and observed != expected:
                     tail = TAIL.search(body)
+                    if field == 'issue' and not observed and journal_evidence(body, fields, work):
+                        if tail and not tail['issue']:
+                            continue
                     if tail and (tail[field] or '').replace('\u2013', '-') == expected:
                         fields[field] = expected
                     else:
