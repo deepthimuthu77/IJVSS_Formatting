@@ -217,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/word/review.js': ('word/review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
                   '/shared/style.css': ('shared/style.css', 'text/css; charset=utf-8'),
+                  '/icon.png': ('icon.png', 'image/png'),
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
         if self.web:
             assets['/'] = ('web/web.html', 'text/html; charset=utf-8')

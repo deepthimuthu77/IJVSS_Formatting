@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="TaskPaneApp">
-  <Id>1c062f5d-99c7-4c35-82b9-7bf41232a8cd</Id><Version>0.2.0.0</Version><ProviderName>RefLint</ProviderName>
+  <Id>1c062f5d-99c7-4c35-82b9-7bf41232a8cd</Id><Version>0.2.0.1</Version><ProviderName>RefLint</ProviderName>
   <DefaultLocale>en-US</DefaultLocale><DisplayName DefaultValue="RefLint"/><Description DefaultValue="Review IJVSS references in Word"/>
-  <IconUrl DefaultValue="https://localhost:8765/icon.svg"/><SupportUrl DefaultValue="https://localhost:8765/taskpane.html"/>
+  <IconUrl DefaultValue="https://localhost:8765/icon.png"/><SupportUrl DefaultValue="https://localhost:8765/taskpane.html"/>
   <Hosts><Host Name="Document"/></Hosts><DefaultSettings><SourceLocation DefaultValue="https://localhost:8765/taskpane.html"/></DefaultSettings>
   <Permissions>ReadWriteDocument</Permissions>
 </OfficeApp>
