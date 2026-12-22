@@ -85,3 +85,22 @@ class AddinScanTests(unittest.TestCase):
         for row in scan(['References', *refs])['references']:
             self.assertEqual(row['reference_type'], 'conference')
             self.assertFalse(any('journal and volume' in f['message'] for f in row['findings']))
+
+    def test_word_italics_mark_only_confirmed_misformatted_text(self):
+        text = '  A. Rao. 2024. Road safety, IEEE Access, 16, 10-20.'
+        flags = [False] * len(text)
+        for word in ('Road', 'IEEE'):
+            start = text.index(word)
+            flags[start:start + len(word)] = [True] * len(word)
+        row = scan(['References', {'text': text, 'italics': flags}])['references'][0]
+        italics = {f['rule_id']: row['text'][f['start']:f['end']]
+                   for f in row['findings'] if f['rule_id'].endswith('_ITALICS')}
+        self.assertEqual(italics, {'JOURNAL_ITALICS': 'Access', 'TITLE_ITALICS': 'Road'})
+        flags = [None] * len(text)
+        ids = {f['rule_id'] for f in scan(['References', {'text': text, 'italics': flags}])
+               ['references'][0]['findings']}
+        self.assertIn('ITALICS_REVIEW', ids)
+        self.assertNotIn('JOURNAL_ITALICS', ids)
+        row = scan(['References', {'text': text, 'italics': flags}])['references'][0]
+        unknown = [f for f in row['findings'] if f['rule_id'] == 'ITALICS_REVIEW']
+        self.assertTrue(all(f['start'] is not None and f['end'] > f['start'] for f in unknown))

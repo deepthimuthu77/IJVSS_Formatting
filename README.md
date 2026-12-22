@@ -7,8 +7,8 @@ References section and shows reference types, findings, counts, and suggestions.
 Filter the list by errors or warnings, or select **Go to reference** to find the
 corresponding paragraph in Word. If the document changes, scan again before
 navigating. Findings with exact text locations show the affected excerpt.
-This first live scan reads paragraph text; italics are checked by the existing
-DOCX workflow, not by the task pane yet.
+The task pane checks italics where Word reports the formatting and RefLint can
+locate the citation field. Open a reference row to see its findings.
 
 Create and trust a local development certificate for `localhost`, then start
 the HTTPS server from the repository root. For example, with `mkcert` installed:
@@ -24,7 +24,15 @@ Open `https://localhost:8765/health` and confirm the browser trusts the local
 server. The task pane is served from `https://localhost:8765/taskpane.html`.
 Sideload `addin/manifest.xml` in Word, open a manuscript, and select
 **Scan References**. The add-in expects a standalone References heading and one
-reference per paragraph. The task pane is read-only in this version.
+reference per paragraph. Reinstall the updated manifest if a previous version
+was sideloaded. Word requests document write permission for review markup.
+
+Scanning reads the document. Select **Apply markup** to mark scanned findings
+in Word. Red highlights flag DOI mismatches, yellow marks formatting issues,
+and light blue marks items that need review. **Clear RefLint markup** uses the
+document's saved markup history and preserves existing highlights and changed markings.
+Clear the previous markup before applying a new set. If Word cannot locate a
+unique range or read its formatting, review the finding in the sidebar.
 
 For the reference-type fallback, install the ML dependencies in `.venv` and
 use the 10,000-work model generated below at

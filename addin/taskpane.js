@@ -2,16 +2,22 @@ const button = document.getElementById('scan');
 const statusLine = document.getElementById('status');
 const summary = document.getElementById('summary');
 const results = document.getElementById('results');
-const filter = document.getElementById('filter');
+const applyButton = document.getElementById('apply');
+const clearButton = document.getElementById('clear-markup');
+const markupTools = document.getElementById('markup-tools');
 let lastScan = null;
+let filter = 'all';
+let activeReference = null;
+let working = false;
+let canMarkup = false;
 
 async function jumpToReference(ref) {
   await Word.run(async context => {
     const paragraphs = context.document.body.paragraphs;
     paragraphs.load('items/text');
     await context.sync();
-    const paragraph = paragraphs.items[ref.paragraph_index];
-    if (!paragraph || paragraph.text.trim() !== ref.text) {
+    const paragraph = verifiedParagraph(paragraphs.items, ref);
+    if (!paragraph) {
       throw new Error('The document changed since the scan. Scan again before navigating.');
     }
     paragraph.select();
@@ -19,104 +25,205 @@ async function jumpToReference(ref) {
   });
 }
 
+function updateActions() {
+  button.disabled = working;
+  const marked = canMarkup && hasMarkup();
+  const hasFindings = lastScan?.references.some(ref => ref.findings.length);
+  markupTools.hidden = !canMarkup || (!marked && !hasFindings);
+  applyButton.disabled = working || !canMarkup || marked || !hasFindings;
+  clearButton.disabled = working || !marked;
+}
+
+function matchesFilter(ref, category) {
+  if (category === 'all') return true;
+  if (category === 'clear') return ref.findings.length === 0;
+  return ref.findings.some(f => f.severity === category);
+}
+
+function renderSummary() {
+  document.getElementById('review-tools').hidden = !lastScan;
+  summary.replaceChildren();
+  if (!lastScan) return;
+  for (const [value, label] of [['all', 'All references'], ['error', 'With errors'],
+                                ['warning', 'With warnings'], ['clear', 'No findings']]) {
+    const count = lastScan.references.filter(ref => matchesFilter(ref, value)).length;
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = `stat ${value}`;
+    tile.textContent = `${label} (${count})`;
+    tile.setAttribute('aria-pressed', String(value === filter));
+    tile.addEventListener('click', () => {
+      filter = value;
+      for (const sibling of summary.children) sibling.setAttribute('aria-pressed', String(sibling === tile));
+      render();
+    });
+    summary.append(tile);
+  }
+}
+
 function render() {
   results.replaceChildren();
   if (!lastScan) return;
   let shown = 0;
   for (const ref of lastScan.references) {
-    const errors = ref.findings.some(f => f.severity === 'error');
-    const warnings = ref.findings.some(f => f.severity === 'warning');
-    if ((filter.value === 'errors' && !errors) ||
-        (filter.value === 'warnings' && !warnings) ||
-        (filter.value === 'clear' && ref.findings.length)) continue;
+    if (!matchesFilter(ref, filter)) continue;
     shown++;
     const item = document.createElement('li');
-    const title = document.createElement('strong');
+    item.dataset.reference = ref.reference_number;
+    item.classList.toggle('active-reference', activeReference === ref.reference_number);
+    const details = document.createElement('details');
+    const title = document.createElement('summary');
     const type = ref.reference_type === 'unknown' ? 'type needs review' : ref.reference_type;
     const suggested = ref.reference_type_source === 'ml' ? ' (ML suggestion)' : '';
-    title.textContent = `Reference ${ref.reference_number} · ${type}${suggested}`;
+    title.textContent = `Ref. ${ref.reference_number} · ${type}${suggested} · ${ref.findings.length} findings`;
     const jump = document.createElement('button');
     jump.className = 'jump'; jump.textContent = 'Go to reference';
     jump.addEventListener('click', async () => {
-      try { await jumpToReference(ref); statusLine.textContent = `Showing reference ${ref.reference_number} in Word.`; }
+      try {
+        await jumpToReference(ref);
+        activeReference = ref.reference_number;
+        for (const row of results.children) row.classList.toggle('active-reference', row === item);
+        statusLine.textContent = `Showing reference ${ref.reference_number} in Word.`;
+      }
       catch (error) { statusLine.textContent = error.message; }
     });
+    jump.setAttribute('aria-label', `Go to reference ${ref.reference_number}`);
+    const preview = document.createElement('p');
+    preview.className = 'citation-preview';
+    preview.textContent = ref.text;
     const citation = document.createElement('p');
     citation.textContent = ref.text;
-    item.append(title, jump, citation);
+    details.append(title, citation);
+    item.append(details, preview, jump);
     if (!ref.findings.length) {
-      const clear = document.createElement('p'); clear.textContent = 'No text-format findings.'; item.append(clear);
+      const clear = document.createElement('p'); clear.textContent = 'No findings in this scan.'; details.append(clear);
     }
     for (const finding of ref.findings) {
       const detail = document.createElement('p');
-      detail.className = finding.severity;
-      const affected = finding.start !== null && finding.end !== null
-        ? ref.text.slice(finding.start, finding.end) : '';
-      detail.textContent = `${finding.severity}: ${finding.message}${affected ? ` [${affected}]` : ''}${finding.suggestion ? ` — ${finding.suggestion}` : ''}`;
-      item.append(detail);
+      detail.className = `finding ${findingStyle(finding)}`;
+      const affected = findingExcerpt(ref, finding);
+      detail.textContent = [finding.message, affected ? `“${affected}”` : '', finding.suggestion, finding.markupStatus ? `Not highlighted: ${finding.markupStatus}` : ''].filter(Boolean).join(' · ');
+      details.append(detail);
     }
     results.append(item);
   }
-  if (!shown) {
-    const empty = document.createElement('p'); empty.textContent = 'No references match this filter.'; results.append(empty);
-  }
+  document.getElementById('queue-count').textContent = shown
+    ? `Showing ${shown} of ${lastScan.references.length} references`
+    : 'No references match this filter.';
 }
 
-filter.addEventListener('change', render);
+const startupTimer = setTimeout(() => {
+  statusLine.textContent = 'RefLint couldn’t connect to Word. Close and reopen the pane.';
+}, 10000);
 
-Office.onReady(info => {
+if (!window.Office) {
+  clearTimeout(startupTimer);
+  statusLine.textContent = 'Word’s add-in tools couldn’t load. Close and reopen the pane.';
+} else Office.onReady(info => {
+  clearTimeout(startupTimer);
   if (info.host !== Office.HostType.Word) {
     statusLine.textContent = 'Open this add-in inside Microsoft Word.';
     return;
   }
-  button.disabled = false;
-  statusLine.textContent = 'Ready to scan the open document.';
+  if (typeof hasMarkup !== 'function') {
+    statusLine.textContent = 'RefLint’s review tools couldn’t load. Restart the RefLint server and reopen the pane.';
+    return;
+  }
+  canMarkup = Boolean(Office.context.document?.settings) &&
+    Office.context.requirements.isSetSupported('WordApi', '1.4');
+  statusLine.textContent = '';
+  updateActions();
+}).catch(() => {
+  clearTimeout(startupTimer);
+  canMarkup = false;
+  markupTools.hidden = true;
+  statusLine.textContent = button.disabled
+    ? 'RefLint couldn’t start. Close and reopen the pane.'
+    : 'Scanning is available. Word could not open the markup controls.';
 });
 
+async function readReferences(context) {
+  const collection = context.document.body.paragraphs;
+  collection.load('items/text');
+  await context.sync();
+
+  // Keep the same heading and end markers as the scan endpoint.
+  const heading = collection.items.findIndex(({text}) => {
+    const normalized = text.replace(/[\u00a0\t\r\n]+/gu, ' ').trim()
+      .replace(/^(?:\d+[.)]?|[IVXLC]+[.)]?)\s*/i, '');
+    return /^references(?:\s*[:.]?\s*(?:\(\s*\d+\s*\)|\d+)?)?$/i.test(normalized);
+  });
+  if (heading < 0) return [];
+
+  // Blank entries preserve the original Word paragraph indexes for Go to reference and markup.
+  const paragraphs = Array(heading).fill('');
+  paragraphs.push(collection.items[heading].text);
+  const ranges = [];
+  for (let index = heading + 1; index < collection.items.length; index++) {
+    const paragraph = collection.items[index];
+    const text = paragraph.text;
+    if (/^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b/i.test(text.trim())) break;
+    paragraphs.push(text);
+    if (!text.trim()) continue;
+    ranges.push({index, paragraph});
+  }
+  if (!ranges.length) return paragraphs;
+  const batchSize = 20;
+  for (let batchStart = 0; batchStart < ranges.length; batchStart += batchSize) {
+    const batch = ranges.slice(batchStart, batchStart + batchSize);
+    statusLine.textContent = `Reading formatting: ${batchStart} of ${ranges.length} reference paragraphs…`;
+    for (const entry of batch) {
+      entry.words = entry.paragraph.getRange().getTextRanges([' '], false);
+      entry.words.load({text: true, font: {italic: true}});
+    }
+    await context.sync();
+
+    for (const {index, words} of batch) {
+      const text = paragraphs[index];
+      const italics = new Array(text.length).fill(null);
+      let offset = 0;
+      for (const word of words.items) {
+        const wordText = word.text || '';
+        if (!wordText) continue;
+        const position = text.indexOf(wordText, offset);
+        if (position < 0) continue;
+        const value = typeof word.font.italic === 'boolean' ? word.font.italic : null;
+        if (/^\s*$/u.test(text.slice(offset, position))) italics.fill(value, position, position + wordText.length);
+        offset = position + wordText.length;
+      }
+      let codeUnit = 0;
+      paragraphs[index] = {text, italics: Array.from(text, char => {
+        const italic = italics[codeUnit];
+        codeUnit += char.length;
+        return italic;
+      })};
+    }
+  }
+  return paragraphs;
+}
+
 button.addEventListener('click', async () => {
-  button.disabled = true;
+  working = true;
   lastScan = null;
-  summary.textContent = '';
+  activeReference = null;
+  updateActions();
+  renderSummary();
   results.replaceChildren();
-  statusLine.textContent = 'Reading document…';
+  statusLine.textContent = 'Finding the References section…';
   try {
-    const paragraphs = await Word.run(async context => {
-      const collection = context.document.body.paragraphs;
-      collection.load('items/text');
-      await context.sync();
-      const ranges = collection.items.map(p => {
-        const range = p.getRange();
-        range.load('text');
-        const words = range.getTextRanges([' '], false);
-        words.load('items/text');
-        return {range, words};
-      });
-      await context.sync();
-      ranges.forEach(({words}) => words.items.forEach(word => word.font.load('italic')));
-      await context.sync();
-      return collection.items.map((p, index) => {
-        const text = p.text;
-        const italics = new Array(text.length).fill(false);
-        let offset = 0;
-        for (const word of ranges[index].words.items) {
-          const wordText = word.text || '';
-          const position = text.indexOf(wordText, offset);
-          if (position < 0) continue;
-          for (let i = position; i < position + wordText.length; i++) italics[i] = word.font.italic === true;
-          offset = position + wordText.length;
-        }
-        return {text, italics};
-      });
-    });
-    statusLine.textContent = 'Checking references…';
+    const paragraphs = await Word.run(readReferences);
+    const count = paragraphs.filter(p => typeof p === 'object').length;
+    statusLine.textContent = `Checking ${count} reference paragraphs; this may take a moment…`;
     const response = await fetch(`${window.REFLINT_API_BASE || ''}/scan`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
-    summary.innerHTML = `<div class="stat"><strong>${data.summary.references}</strong><span>References</span></div><div class="stat error-card"><strong>${data.summary.errors}</strong><span>Errors</span></div><div class="stat warning-card"><strong>${data.summary.warnings}</strong><span>Warnings</span></div>`;
     lastScan = data;
+    filter = data.summary.errors ? 'error' : data.summary.warnings ? 'warning' : 'all';
+    button.textContent = 'Rescan references';
+    renderSummary();
     render();
     const suggestions = data.summary.ml_suggestions || 0;
     statusLine.textContent = suggestions
@@ -124,5 +231,44 @@ button.addEventListener('click', async () => {
       : 'Scan complete.';
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;
-  } finally { button.disabled = false; }
+  } finally {
+    working = false;
+    updateActions();
+  }
+});
+
+applyButton.addEventListener('click', async () => {
+  if (!lastScan || working) return;
+  working = true;
+  updateActions();
+  statusLine.textContent = 'Applying markup to the scanned references…';
+  try {
+    const result = await applyReviewMarkup(lastScan.references);
+    render();
+    statusLine.textContent = [
+      `Added ${result.highlights} highlights.`,
+      result.skipped ? `${result.skipped} findings could not be highlighted. Open a reference below for details.` : ''
+    ].filter(Boolean).join(' ');
+  } catch (error) {
+    statusLine.textContent = error.message;
+  } finally {
+    working = false;
+    updateActions();
+  }
+});
+
+clearButton.addEventListener('click', async () => {
+  working = true;
+  updateActions();
+  try {
+    const preserved = await clearReviewMarkup();
+    statusLine.textContent = preserved
+      ? 'Cleared RefLint markup. Changed highlights were preserved.'
+      : 'Cleared RefLint markup.';
+  } catch (error) {
+    statusLine.textContent = error.message;
+  } finally {
+    working = false;
+    updateActions();
+  }
 });

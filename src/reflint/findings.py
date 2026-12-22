@@ -2,7 +2,7 @@
 from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 import re
-from .check import check
+from .check import check, journal_span
 from .crossref_verify import normal
 from .doi import find_doi
 from .rules import RULES, title_separator
@@ -81,15 +81,73 @@ def validate_reference(text, italics, separator=None, *, doi_titles=None):
                                'Comma present before and in author list',
                                'Remove the comma before and', 'yellow'))
     # Volume/issue and article-number tokens have a strict abbreviated form.
-    if re.search(r'\bvol(?:ume)?\.?\s*\d+|\bno\.?\s*\d+', text, re.I):
-        results.append(Finding('VOLUME_ISSUE_FORMAT', 'error', None, None,
+    core_end = doi.start if doi else len(text)
+    core = text[:core_end]
+    locator_label = re.search(r'\b(?:vol(?:ume)?\.?\s*\d+|(?<!Art\. )(?<!Art )\bno\.?\s*\d+)', core, re.I)
+    if locator_label and not re.search(r'\b(?:Art(?:icle)?\.?\s*)$', core[:locator_label.start()], re.I):
+        results.append(Finding('VOLUME_ISSUE_FORMAT', 'error', *locator_label.span(),
                                'Incorrect volume and issue format',
                                'Use numeric format: volume(issue), volume, or volume(issue), article', 'yellow'))
-    if re.search(r'\bArt\.?\s*no\.?\s*\d+', text, re.I):
-        results.append(Finding('ARTICLE_NUMBER_FORMAT', 'error', None, None,
+    article_label = re.search(r'\bArt(?:icle)?\.?\s*no\.?\s*\d+', core, re.I)
+    if article_label:
+        results.append(Finding('ARTICLE_NUMBER_FORMAT', 'error', *article_label.span(),
                                'Incorrect article number format',
                                'Use the article number as digits only', 'yellow'))
     return results
+
+
+def word_italics_findings(text, observed, parsed):
+    """Use confirmed Word formatting and identifiable IJVSS field boundaries."""
+    fields = parsed['fields']
+    kind = parsed['reference_type']
+    spans = []
+    if journal := journal_span(text):
+        spans.append((*journal, True, 'JOURNAL_ITALICS', 'journal name'))
+        if title := fields.get('title'):
+            spans.append((title['start'], title['end'], False, 'TITLE_ITALICS', 'article title'))
+    elif kind == 'conference' and (venue := fields.get('conference')):
+        # A comma ends the reliably identified venue segment before its location.
+        if not venue['text'].lower().startswith('aiaa paper'):
+            end = venue['start'] + len(venue['text'].split(',', 1)[0])
+            spans.append((venue['start'], end, True, 'CONFERENCE_ITALICS', 'conference name'))
+        if title := fields.get('title'):
+            spans.append((title['start'], title['end'], False, 'TITLE_ITALICS', 'conference paper title'))
+    elif (title := fields.get('title_candidate')) and kind in ('book', 'thesis'):
+        delimiter = (r'[,.;]\s*(?:(?:Ph\.?\s*D\.?|M\.?\s*Sc\.?)\s+)?(?:thesis|dissertation)\b'
+                     if kind == 'thesis' else
+                     r'[,.;]\s*(?:ISBN\b|(?:\d+(?:st|nd|rd|th)|first|second|third)\s+(?:ed\.|edition\b))')
+        match = re.search(delimiter, title['text'], re.I)
+        chapter = re.search(r'\b(?:handbook\s+of|in\s+(?:the\s+)?book|eds?\.)', title['text'], re.I)
+        if match and match.start() and (kind == 'thesis' or not chapter):
+            spans.append((title['start'], title['start'] + match.start(), True,
+                          'WORK_TITLE_ITALICS', f'{kind} title'))
+    for start, end, wanted, rule, label in spans:
+        affected = []
+        unknown = []
+        for word in re.finditer(r'[^\W_]+', text[start:end]):
+            lo, hi = start + word.start(), start + word.end()
+            actual = observed[lo:hi]
+            if any(value is (not wanted) for value in actual):
+                affected.append((lo, hi))
+            elif any(value is None for value in actual):
+                unknown.append((lo, hi))
+        if affected:
+            # Combine adjacent affected words so a plain venue is a single finding.
+            groups = [affected[0]]
+            for lo, hi in affected[1:]:
+                previous_start, previous_end = groups[-1]
+                if not re.search(r'\w', text[previous_end:lo]):
+                    groups[-1] = previous_start, hi
+                else:
+                    groups.append((lo, hi))
+            action = 'Italicise' if wanted else 'Remove italics from'
+            for lo, hi in groups:
+                yield Finding(rule, 'error', lo, hi, f'{action} the {label}', None, 'yellow')
+        if unknown:
+            lo, hi = unknown[0][0], unknown[-1][1]
+            yield Finding('ITALICS_REVIEW', 'warning', lo, hi,
+                          f'Check the {label} italics in Word. Some formatting could not be read.',
+                          None, 'blue')
 
 
 def doi_title_mismatch(citation, published_title):

@@ -1,0 +1,121 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const vm = require('node:vm');
+const {readFileSync} = require('node:fs');
+
+test('scan reads italics only within References and preserves Word paragraph indexes', async () => {
+  const texts = ['Manuscript title', 'Main text', 'IV. References (2)', 'A. Rao.', '', 'B. Das.', 'Appendix', 'Supplement text'];
+  const formattingReads = [];
+  let syncs = 0;
+  const items = texts.map((text, index) => ({
+    text,
+    getRange() {
+      formattingReads.push(index);
+      return {getTextRanges: () => ({
+        load(options) { assert.equal(options.font.italic, true); },
+        items: [{text, font: {italic: index === 3}}]
+      })};
+    }
+  }));
+  const context = {
+    document: {body: {paragraphs: {items, load() {}}}},
+    async sync() { syncs++; }
+  };
+  const elements = new Map();
+  const office = {onReady: () => Promise.resolve()};
+  const scope = vm.createContext({
+    window: {Office: office},
+    Office: office,
+    setTimeout() {},
+    document: {getElementById(id) {
+      if (!elements.has(id)) elements.set(id, {addEventListener() {}});
+      return elements.get(id);
+    }}
+  });
+  vm.runInContext(readFileSync('addin/taskpane.js', 'utf8'), scope);
+  const payload = await scope.readReferences(context);
+  assert.deepEqual(formattingReads, [3, 5]);
+  assert.equal(syncs, 2);
+  assert.deepEqual(Array.from(payload, item => item.text ?? item),
+                   ['', '', texts[2], texts[3], '', texts[5]]);
+  assert(payload[3].italics.every(Boolean));
+  assert(payload[5].italics.every(value => value === false));
+});
+
+test('review markup has one owner, preserves editor annotations and clears tracked highlights', async () => {
+  const settings = new Map();
+  const bookmarks = new Map();
+  const comments = [];
+  const editorComment = {content: 'Editor note', replies: {items: []}};
+  comments.push(editorComment);
+  const range = (text, highlightColor = null) => ({
+    text,
+    load() {},
+    font: {highlightColor, load() {}},
+    insertBookmark(name) { bookmarks.set(name, this); }
+  });
+  const doi = range('https://doi.org/10.1234/example');
+  const journal = range('Example Journal', '#00FF00');
+  const body = range(`A title, ${journal.text}, ${doi.text}`);
+  body.search = text => ({load() {}, items: [doi, journal].filter(r => r.text === text)});
+  const context = {
+    sync: async () => {},
+    document: {
+      body: {
+        paragraphs: {load() {}, items: [{text: body.text, getRange: () => body}]}
+      },
+      getBookmarkRangeOrNullObject: name => bookmarks.get(name) ?? {isNullObject: true},
+      deleteBookmark: name => bookmarks.delete(name)
+    }
+  };
+  const scope = vm.createContext({
+    crypto: require('node:crypto').webcrypto,
+    Word: {run: callback => callback(context)},
+    Office: {AsyncResultStatus: {Succeeded: 'succeeded'}, context: {document: {settings: {
+      get: key => settings.get(key),
+      set: (key, value) => settings.set(key, value),
+      saveAsync: (_, callback) => callback({status: 'succeeded'})
+    }}}}
+  });
+  vm.runInContext(readFileSync('addin/review.js', 'utf8'), scope);
+  const finding = (rule, text) => ({
+    rule_id: rule, start: body.text.indexOf(text), end: body.text.indexOf(text) + text.length,
+    severity: 'error', message: rule
+  });
+  const refs = [{paragraph_index: 0, reference_number: 1, text: body.text, findings: [
+    finding('DOI_MALFORMED', doi.text), finding('DOI_TITLE_MISMATCH', doi.text),
+    finding('JOURNAL_ITALICS', journal.text)
+  ]}];
+  const result = await scope.applyReviewMarkup(refs);
+  assert.equal(result.highlights, 1);
+  assert.equal(doi.font.highlightColor, '#FF0000');
+  assert.equal(journal.font.highlightColor, '#00FF00');
+  await assert.rejects(scope.applyReviewMarkup(refs), /existing RefLint markup/);
+  assert.equal(comments.length, 1);
+  assert.equal(await scope.clearReviewMarkup(), 0);
+  assert.equal(doi.font.highlightColor, null);
+  assert.equal(journal.font.highlightColor, '#00FF00');
+  assert.deepEqual(comments, [editorComment]);
+  assert.equal(bookmarks.size, 0);
+
+  await scope.applyReviewMarkup(refs);
+  doi.font.highlightColor = '#FF00FF';
+  assert.equal(await scope.clearReviewMarkup(), 1);
+  assert.equal(doi.font.highlightColor, '#FF00FF');
+  assert.equal(comments.length, 1);
+  await assert.rejects(scope.applyReviewMarkup([{...refs[0], text: 'old scan'}]), /Rescan/);
+});
+
+test('markup anchors missing punctuation and explains findings that cannot be located', () => {
+  const scope = vm.createContext({});
+  vm.runInContext(readFileSync('addin/review.js', 'utf8'), scope);
+  const text = 'Alpha Beta Beta';
+  const missing = {start: 5, end: 5, severity: 'error'};
+  const ambiguous = {start: 6, end: 10, severity: 'error'};
+  const noLocation = {start: null, end: null, severity: 'warning'};
+  const planned = scope.planHighlights({text, findings: [missing, ambiguous, noLocation]});
+  assert.equal(planned.length, 1);
+  assert.equal(planned[0].text, 'Alpha');
+  assert.match(ambiguous.markupStatus, /more than once/);
+  assert.match(noLocation.markupStatus, /No precise text/);
+});

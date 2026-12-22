@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .findings import validate_reference
+from .findings import Finding, validate_reference, word_italics_findings
 from .crossref_verify import clean_doi
 from .reference_parser import parse_reference
 from .train_logistic import metadata_tokens
@@ -106,16 +106,26 @@ def scan(paragraphs, fallback=None, doi_titles=None):
             continue
         if re.match(r'^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b', text, re.I):
             break
-        flags = list(supplied_flags) if isinstance(supplied_flags, list) and len(supplied_flags) == len(text) else [False] * len(text)
+        observed = None
+        if isinstance(supplied_flags, list) and len(supplied_flags) == len(text_value):
+            leading = len(text_value) - len(text_value.lstrip())
+            observed = supplied_flags[leading:leading + len(text)]
+        flags = [value is True for value in observed] if observed is not None else [False] * len(text)
         parsed = parse_reference(text, flags)
         findings = [f.to_dict() for f in validate_reference(text, flags, doi_titles=doi_titles)
                     if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
+        if observed is not None:
+            findings.extend(f.to_dict() for f in word_italics_findings(text, observed, parsed))
         reference_type = parsed['reference_type']
         row = {'paragraph_index': index, 'reference_number': len(results) + 1,
                'text': text, 'reference_type': reference_type,
                'reference_type_source': 'rules' if reference_type != 'unknown' else 'unresolved',
                'findings': findings}
         fields = parsed['fields']
+        if locator := fields.get('locator'):
+            findings.append(Finding('LOCATOR_REVIEW', 'warning', locator['start'], locator['end'],
+                                    'Verify whether this is a page or article number.',
+                                    'Check the publication’s metadata', 'blue').to_dict())
         if reference_type == 'unknown' and 'year' in fields and 'authors' in fields:
             candidates.append(row)
         results.append(row)
@@ -158,6 +168,7 @@ class Handler(BaseHTTPRequestHandler):
         assets = {'/': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/taskpane.html': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/taskpane.js': ('taskpane.js', 'text/javascript; charset=utf-8'),
+                  '/review.js': ('review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
                   '/style.css': ('style.css', 'text/css; charset=utf-8'),
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
