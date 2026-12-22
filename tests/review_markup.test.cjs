@@ -60,6 +60,13 @@ test('scan reads italics only within References and preserves Word paragraph ind
   glassbox.operations[1].action = 'review';
   scope.applyDecisions(planned, report);
   assert.equal(planned.minor_corrections.length, 0);
+  planned.findings = [{rule_id: 'REFERENCE_REVIEW', severity: 'warning', start: null, end: null}];
+  report.summary.warnings = 1;
+  glassbox.operations = [{rule: 'REFERENCE_REVIEW', action: 'linked', start: null, end: null}];
+  scope.applyDecisions(planned, report);
+  assert.equal(planned.findings.length, 0);
+  assert.equal(scope.matchesFilter(planned, 'manual'), true);
+  assert.equal(scope.matchesFilter(planned, 'verification'), true);
   const checks = [{field: 'authors', value: ['Lee', 'Rao']},
                   {field: 'issue', value: null, crossref: '3'}];
   const ref = {extraction: {review_fields: checks}};

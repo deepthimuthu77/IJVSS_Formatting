@@ -217,7 +217,7 @@ function renderFieldChecks(details, checks, category) {
 
 function renderOperations(details, box) {
   if (!box) return;
-  const labels = {skip: 'Skipped', review: 'Check', approve: 'Approval needed',
+  const labels = {skip: 'Skipped', linked: 'Linked check', review: 'Check', approve: 'Approval needed',
     auto: 'Eligible for minor corrections', preview: 'Preview only'};
   const heading = document.createElement('strong');
   heading.textContent = box.formatting_review ? 'Formatting needs attention' : 'Formatting checks complete';
@@ -413,7 +413,7 @@ function applyDecisions(ref, data) {
     return;
   }
   ref.findings = ref.findings.filter(finding => {
-    const skipped = box.operations.some(op => op.action === 'skip' && op.rule === finding.rule_id &&
+    const skipped = box.operations.some(op => ['skip', 'linked'].includes(op.action) && op.rule === finding.rule_id &&
       op.start === finding.start && op.end === finding.end);
     if (skipped) data.summary[finding.severity === 'error' ? 'errors' : 'warnings']--;
     return !skipped;
@@ -448,7 +448,10 @@ async function extractReferences(data, paragraphs = []) {
     batch.forEach((ref, index) => {
       ref.extraction = payload.results[index];
       applyDecisions(ref, data);
-      for (const message of ref.extraction.review) {
+      const tasks = ref.extraction.glassbox?.verification || ref.extraction.review;
+      for (const message of tasks) {
+        if (ref.findings.some(f => f.message === message ||
+          (message === 'Malformed DOI' && f.rule_id === 'DOI_MALFORMED'))) continue;
         ref.findings.push({severity: 'warning', rule_id: 'EXTRACTION_REVIEW', message,
           start: null, end: null, color: 'blue'});
         data.summary.warnings++;

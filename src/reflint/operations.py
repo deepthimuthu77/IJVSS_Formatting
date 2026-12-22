@@ -131,10 +131,21 @@ def evidence(row, work):
     return result
 
 
+def verification_tasks(row):
+    """Group dependent warnings without losing the original field checks."""
+    tasks = list(row['review'])
+    if ('Check publication type or locator' in tasks
+            and 'Unconfirmed title and venue boundary' in tasks):
+        tasks.remove('Unconfirmed title and venue boundary')
+        tasks[tasks.index('Check publication type or locator')] = (
+            'Check source type, title boundary and locator')
+    return tasks
+
+
 def glassbox(text, row, findings, edits, work=None):
     fields, states = row['fields'], row['decisions']
     disputed = {item['field'] for item in row['review_fields']}
-    verify = list(row['review'])
+    verify = verification_tasks(row)
     operations = []
     boundary = title_boundary(text, fields)
     token = find_doi(text)
@@ -143,7 +154,7 @@ def glassbox(text, row, findings, edits, work=None):
         rule, message = finding['rule_id'], finding['message']
         start, end = finding['start'], finding['end']
         if rule in ('DOI_MALFORMED', 'DOI_TITLE_MISMATCH'):
-            if message not in verify:
+            if message not in verify and not (rule == 'DOI_MALFORMED' and 'Malformed DOI' in verify):
                 verify.append(message)
             continue
         dependencies = DEPENDENCIES.get(rule, ('source',))
@@ -156,6 +167,10 @@ def glassbox(text, row, findings, edits, work=None):
         action, reason, replacement = 'review', message, None
         if rule == 'DOI_LOOKUP':
             action, reason = 'skip', 'No printed DOI. Lookup is optional.'
+        elif (rule == 'REFERENCE_REVIEW' and states.get('source') == 'needs review'
+              and 'Check publication type or locator' in row['review']
+              and message in ('Review journal and volume manually', 'Review source type or year')):
+            action, reason = 'linked', 'Covered by source verification. Leave text unchanged.'
         elif (rule == 'VOLUME_ISSUE_FORMAT' and states.get('source_type') == 'patent'
               and re.search(r'\bpatent\s+$', body[:start], re.I)):
             action, reason = 'skip', 'Patent identifier, not a journal issue.'

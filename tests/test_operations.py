@@ -25,6 +25,24 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_linked_checks_preserve_the_source_hold(self):
+        fields = dict(FIELDS, volume=None, pages=None, venue=None)
+        row = run_check('A. Rao. 2024. Road safety, Some Publisher.', fields)
+        self.assertIn('Unconfirmed title and venue boundary', row['review'])
+        self.assertEqual(actions(row)['REFERENCE_REVIEW'], 'linked')
+        self.assertEqual(row['glassbox']['verification'], ['Check source type, title boundary and locator'])
+        self.assertTrue(row['glassbox']['needs_review'])
+
+    def test_supported_alias_clears_related_punctuation_only_when_printed(self):
+        fields = dict(FIELDS, venue='J. Intell. Sys')
+        text = CITED.replace('Int. J. Mech. Sci.', 'J. Intell. Sys.')
+        work = dict(WORK, issue=None, **{'container-title': ['Journal of Intelligent Systems']})
+        row = run_check(text, fields, work)
+        self.assertFalse(row['glassbox']['needs_review'])
+        for other in (dict(work, page='45-51'),
+                      dict(work, **{'container-title': ['Journal of Intelligent Systems A']})):
+            self.assertTrue(run_check(text, fields, other)['glassbox']['needs_review'])
+
     def test_numbered_author_prefix_needs_exact_surnames_after_accent_folding(self):
         text = '[1] ' + CITED
         work = dict(WORK, author=[{'family': 'R\u00e1o'}], issue=None)

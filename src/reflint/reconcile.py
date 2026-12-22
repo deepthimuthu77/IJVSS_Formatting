@@ -122,7 +122,7 @@ JOURNAL_NAMES = {
 }
 
 
-def expanded_venue(printed, published):
+def expanded_venue(printed, published, *, corroborated=False):
     """Match every content word in order, including part and series labels."""
     forms = {
         'journal': 'j', 'international': 'int', 'engineering': 'engg', 'science': 'sci',
@@ -143,6 +143,8 @@ def expanded_venue(printed, published):
         alternatives = {word}
         if word in forms:
             alternatives.add(forms[word])
+        if corroborated:
+            alternatives.update(CORROBORATED_FORMS.get(word, ()))
         if word in ('of', 'the', 'and'):
             alternatives.add('')
         remaining = {s[len(a):] for s in remaining for a in alternatives if s.startswith(a)}
@@ -329,6 +331,18 @@ def literal_tail(body, fields):
     return values
 
 
+CORROBORATED_FORMS = {
+    'systems': ('sys',), 'system': ('syst', 'sys'), 'material': ('mater', 'mat'),
+    'materials': ('mater',), 'engineering': ('eng',), 'measurement': ('meas',),
+    'dynamic': ('dyn',), 'dynamics': ('dynam',), 'vibration': ('vib',),
+    'technologies': ('technol',), 'technology': ('technol',),
+    'intelligent': ('intell',), 'characterization': ('charact',),
+    'minerals': ('miner',), 'industrial': ('ind',), 'industry': ('ind',),
+    'mechanics': ('mech',), 'mechanical': ('mech',), 'design': ('des',),
+    'electrical': ('electr',), 'electronics': ('electron',), 'transportation': ('transp',),
+}
+
+
 def supported_abbreviation(body, fields, work):
     """Require a matched journal, printed boundaries and an exact locator tuple."""
     tail = literal_tail(body, fields)
@@ -345,8 +359,11 @@ def supported_abbreviation(body, fields, work):
         return [s for s in re.findall(r'[^\W_]+', html.unescape(value).casefold())
                 if s not in ('of', 'the', 'and', 'for', 'in', 'on')]
 
+    published = (work.get('container-title') or [''])[0] or ''
+    if expanded_venue(fields['venue'], published, corroborated=True):
+        return True
     left = words(fields['venue'])
-    right = words((work.get('container-title') or [''])[0] or '')
+    right = words(published)
     return len(left) == len(right) >= 2 and all(
         a == b or (a == 'j' and b == 'journal') or
         (len(a) >= 3 and a.isalpha() and b.isalpha() and b.startswith(a))
