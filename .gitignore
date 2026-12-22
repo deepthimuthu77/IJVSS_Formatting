@@ -20,3 +20,5 @@ data/doi_suggestions.json
 data/corpus_v*/
 data/corpus_ijvss/
 .github/modernize/.runtime/
+/houserule.md
+/houserules.md
