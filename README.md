@@ -40,6 +40,13 @@ preferred type at least 0.75.
 Suggestions leave all existing findings intact. Article-number verification,
 DOI lookup, and document edits are separate steps.
 
+The scan checks DOI syntax and compares cited titles with supplied-DOI records
+in the local Crossref cache. Configure the cache with `--doi-cache` or
+`REFLINT_DOI_CACHE`. The default is `data/crossref_cache.sqlite3`. Restart the
+server after refreshing the cache. The `/health` response reports
+`doi_metadata_available`. Mismatch checks cover DOIs present in the cache.
+The scan reads the cache locally and preserves the original manuscript text.
+
 The repository is organized into `src/reflint` for application code, `tests` for automated tests, `manuscripts/originals` for source Word files, `outputs` for review copies, and `data` for local training data.
 
 Run commands from the repository root with `PYTHONPATH=src`.

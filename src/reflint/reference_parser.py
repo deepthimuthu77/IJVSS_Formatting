@@ -4,7 +4,8 @@ import json
 import re
 from pathlib import Path
 
-from .check import YEAR, entries, journal_span
+from .check import CONFERENCE, YEAR, entries, journal_span
+from .doi import find_doi
 
 
 def parse_reference(text, italics):
@@ -36,19 +37,19 @@ def parse_reference(text, italics):
     title_start = year.end()
     while title_start < len(text) and text[title_start] in ' .,;':
         title_start += 1
-    doi = re.search(r'10\.\d{4,9}/\S+', text)
+    doi = find_doi(text)
     end = len(text)
     if doi:
-        field('doi', doi.start(), doi.start()+len(doi.group().rstrip('.,')))
-        link = re.search(r'https?://|\bdoi\s*:', text[title_start:doi.start()], re.I)
-        end = title_start+link.start() if link else doi.start()
-        if any(c in fields['doi']['text'] for c in '\u200b\u200c\u200d\ufeff'):
+        if doi.identifier:
+            field('doi', doi.identifier_start, doi.end)
+        end = doi.start
+        if doi.malformed:
             warnings.append('DOI contains invisible characters')
     core = text[title_start:end].rstrip(' .,')
     end = title_start+len(core)
     kind = 'unknown'
     boundary = None
-    conference = re.search(r'\b(?:Proc\.|Proceedings|(?:\d+(?:st|nd|rd|th)\s+)?Int\. Conf\.)', core, re.I)
+    conference = CONFERENCE.search(core)
     book_chapter = re.search(r'\b(?:in\s+(?:the\s+)?(?:handbook|book)\b|handbook\s+of\b)', core, re.I)
     if re.search(r'\b(?:thesis|dissertation|Ph\.?D\.?)\b', core, re.I):
         kind = 'thesis'
@@ -56,7 +57,7 @@ def parse_reference(text, italics):
         kind = 'book'
     elif conference:
         kind = 'conference'
-        boundary = title_start+conference.start()
+        boundary = title_start+conference.start('venue')
         location = re.search(r',\s*([^,]+),\s*([^,]+)$', text[boundary:end])
         if location:
             conference_end = boundary+location.start()

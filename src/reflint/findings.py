@@ -1,7 +1,10 @@
 """Structured results for the existing reference checker."""
 from dataclasses import asdict, dataclass
+from difflib import SequenceMatcher
 import re
 from .check import check
+from .crossref_verify import normal
+from .doi import find_doi
 from .rules import RULES, title_separator
 
 
@@ -19,7 +22,7 @@ class Finding:
         return asdict(self)
 
 
-def validate_reference(text, italics, separator=None):
+def validate_reference(text, italics, separator=None, *, doi_titles=None):
     """Offsets index the stripped reference text. Unknown locations are null."""
     marks = []
     messages = check(text, italics, separator or title_separator(), marks)
@@ -47,14 +50,23 @@ def validate_reference(text, italics, separator=None):
         if base not in covered:
             results.append(Finding('REFERENCE_REVIEW', 'warning', None, None,
                                    message, None, 'yellow'))
-    doi = re.search(r'10\.\d{4,9}/[^\s]+', text)
+    doi = find_doi(text)
     if doi:
-        start = doi.start()
         prefix = RULES['doi_prefix']
-        if text[max(0,start-len(prefix)):start] != prefix:
-            results.append(Finding('DOI_HTTPS', 'error', start, doi.end(),
+        if doi.malformed:
+            suggestion = prefix + doi.identifier if doi.identifier else 'Verify the DOI against the publisher'
+            results.append(Finding('DOI_MALFORMED', 'error', doi.start, doi.end,
+                                   'Malformed DOI. Check for hidden characters or an incomplete identifier.',
+                                   suggestion, 'yellow'))
+        elif doi.prefix != prefix:
+            results.append(Finding('DOI_HTTPS', 'error', doi.identifier_start, doi.end,
                                    'DOI must use the HTTPS doi.org prefix',
-                                   prefix + doi.group().rstrip('.,'), 'yellow'))
+                                   prefix + doi.identifier, 'yellow'))
+        published_title = (doi_titles or {}).get((doi.identifier or '').casefold())
+        if published_title and doi_title_mismatch(text[:doi.start], published_title):
+            results.append(Finding('DOI_TITLE_MISMATCH', 'error', doi.start, doi.end,
+                                   f'Review DOI mismatch. Crossref lists the title “{published_title}”.',
+                                   'Verify the intended work before replacing the DOI', 'yellow'))
     else:
         results.append(Finding('DOI_LOOKUP', 'warning', None, None,
                                'No DOI found. Verify through Crossref before adding one.',
@@ -78,3 +90,20 @@ def validate_reference(text, italics, separator=None):
                                'Incorrect article number format',
                                'Use the article number as digits only', 'yellow'))
     return results
+
+
+def doi_title_mismatch(citation, published_title):
+    year = re.search(r'\b(?:19|20)\d{2}\b', citation)
+    if not year:
+        return False
+    cited = normal(citation[year.end():])
+    published = normal(published_title)
+    if len(cited) < 20 or len(published) < 20 or f' {published} ' in f' {cited} ':
+        return False
+    # The title normally follows the year. Compare prefixes so that abbreviated
+    # containers, subtitles, and other citation fields do not dominate the score.
+    words = len(published.split())
+    words_in_citation = cited.split()
+    best = max(SequenceMatcher(None, published, ' '.join(words_in_citation[:count])).ratio()
+               for count in range(max(1, words - 2), words + 3))
+    return best < .72

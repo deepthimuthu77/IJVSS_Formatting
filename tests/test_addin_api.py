@@ -62,3 +62,26 @@ class AddinScanTests(unittest.TestCase):
         suggestions = list(fallback.suggest(['With DOI 10.1000/example', 'A short citation']))
         self.assertEqual(suggestions, [('article', .88), None])
         self.assertIn('HAS_DOI', features.transform.call_args.args[0][0])
+
+    def test_scan_flags_different_doi_title_without_changing_citation(self):
+        text = ('L. Magri, L. Sequino and C. Ferrari. 2023. Simulating the electrochemical-thermal '
+                'behavior of a prismatic lithium-ion battery on the market under various discharge cycles, '
+                'Batteries, 9(8), 397. https://doi.org/10.1016/j.dib.2023.\u200c109561.')
+        doi = '10.1016/j.dib.2023.109561'
+        titles = {doi: 'LiPo batteries dataset: Capacity, electrochemical impedance spectra, and fit of equivalent circuit model'}
+        row = scan(['References', text], doi_titles=titles)['references'][0]
+        self.assertEqual(row['text'], text)
+        self.assertIn('DOI_TITLE_MISMATCH', {f['rule_id'] for f in row['findings']})
+        titles[doi] = 'Simulating the electrochemical–thermal behaviour of a prismatic lithium-ion battery'
+        row = scan(['References', text], doi_titles=titles)['references'][0]
+        self.assertNotIn('DOI_TITLE_MISMATCH', {f['rule_id'] for f in row['findings']})
+
+    def test_conference_references_skip_journal_volume_checks(self):
+        refs = [
+            'A. Rao. 2024. Aeroelastic testing, Proc. AeroTech Congress, Brighton, UK.',
+            'P. Lissaman and G. Brown. 1993. Apparent mass effects on parafoil dynamics, '
+            'AIAA Paper, AIAA-93-1236, Irvine, CA, USA. https://doi.org/10.2514/6.1993-1236.',
+        ]
+        for row in scan(['References', *refs])['references']:
+            self.assertEqual(row['reference_type'], 'conference')
+            self.assertFalse(any('journal and volume' in f['message'] for f in row['findings']))

@@ -2,18 +2,22 @@
 import argparse
 import json
 import logging
+import sqlite3
 import ssl
 import os
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .findings import validate_reference
+from .crossref_verify import clean_doi
 from .reference_parser import parse_reference
 from .train_logistic import metadata_tokens
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
 DEFAULT_MODEL = ASSETS.parent / 'data/corpus_v2/reference_type_logistic.joblib'
+DEFAULT_DOI_CACHE = ASSETS.parent / 'data/crossref_cache.sqlite3'
 MAX_BODY = 2_000_000
 MIN_MODEL_SCORE = 0.75
 LOGGER = logging.getLogger(__name__)
@@ -49,7 +53,27 @@ def load_fallback(model_path):
         return None
 
 
-def scan(paragraphs, fallback=None):
+def load_doi_titles(path):
+    if not path.is_file():
+        return {}
+    titles = {}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as connection:
+            for key, payload in connection.execute("SELECT key, response FROM crossref_cache WHERE key LIKE 'doi:%'"):
+                try:
+                    work = json.loads(payload)
+                    identifier = clean_doi(work['DOI']).casefold()
+                    title = work['title'][0]
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+                    continue
+                if identifier == key[4:] and isinstance(title, str):
+                    titles[identifier] = title
+    except sqlite3.Error as exc:
+        LOGGER.warning('Crossref title cache unavailable (%s).', exc)
+    return titles
+
+
+def scan(paragraphs, fallback=None, doi_titles=None):
     if not isinstance(paragraphs, list) or len(paragraphs) > 5000:
         raise ValueError('Expected an array of document paragraphs (maximum 5000).')
     import re
@@ -84,7 +108,7 @@ def scan(paragraphs, fallback=None):
             break
         flags = list(supplied_flags) if isinstance(supplied_flags, list) and len(supplied_flags) == len(text) else [False] * len(text)
         parsed = parse_reference(text, flags)
-        findings = [f.to_dict() for f in validate_reference(text, flags)
+        findings = [f.to_dict() for f in validate_reference(text, flags, doi_titles=doi_titles)
                     if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
         reference_type = parsed['reference_type']
         row = {'paragraph_index': index, 'reference_number': len(results) + 1,
@@ -139,7 +163,8 @@ class Handler(BaseHTTPRequestHandler):
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
         if route == '/health':
             return self._json(200, {'status': 'ok',
-                                    'ml_fallback_enabled': self.server.reference_type_fallback is not None})
+                                    'ml_fallback_enabled': self.server.reference_type_fallback is not None,
+                                    'doi_metadata_available': bool(self.server.doi_titles)})
         if route not in assets:
             return self._json(404, {'error': 'Not found'})
         name, mime = assets[route]
@@ -158,7 +183,8 @@ class Handler(BaseHTTPRequestHandler):
             if length <= 0 or length > MAX_BODY:
                 return self._json(413, {'error': 'Document payload is empty or too large.'})
             payload = json.loads(self.rfile.read(length))
-            return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback))
+            return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
+                                        self.server.doi_titles))
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             return self._json(400, {'error': str(exc)})
 
@@ -180,6 +206,9 @@ def main():
     parser.add_argument('--model', type=Path, default=DEFAULT_MODEL,
                         help='Trusted 10,000-work reference-type model artifact')
     parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
+    parser.add_argument('--doi-cache', type=Path,
+                        default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),
+                        help='Read-only Crossref SQLite cache for DOI title checks')
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     scheme = 'http'
@@ -191,6 +220,7 @@ def main():
         server.socket = context.wrap_socket(server.socket, server_side=True)
         scheme = 'https'
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
+    server.doi_titles = load_doi_titles(args.doi_cache)
     print(f'RefLint add-in server: {scheme}://{args.host}:{args.port}', flush=True)
     server.serve_forever()
 

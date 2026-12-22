@@ -6,9 +6,14 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from .doi import find_doi
+
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 YEAR = re.compile(r'\b(?:19|20)\d{2}\b')
 LINK = re.compile(r'https?://|\bdoi\s*:|\b10\.\d{4,9}/', re.I)
+CONFERENCE = re.compile(
+    r'(?:^|(?<=[,.;])\s+)(?P<venue>Proc\.(?!\s+IMechE\b)|Proceedings\b'
+    r'|(?:\d+(?:st|nd|rd|th)\s+)?Int\.\s+Conf\.|AIAA\s+Paper\b)', re.I)
 VOLUME = re.compile(r'\b(?:vol(?:ume)?\.?|vl)\s*[-–]?\s*(?=\d)|\b(?=\d+,\s*$)|\b(?=\d+\s*(?:\(\d+\)|[, ]+\s*\d+[-–]))', re.I)
 END = re.compile(r'(?:appendi[xc]|acknowledg|author biographies|ijvss authors|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)', re.I)
 
@@ -100,7 +105,7 @@ def journal_span(s):
             r'\b(?:thesis|proceedings|conference|springer|chapter)\b|\beds?\.|[.,]\s+in\s+',core,re.I):
         return None
     vol = VOLUME.search(core,year.end())
-    if not vol or not re.match(r'\d+(?:\(\d+\))?,\s*(?:(?:no\.\s*\d+,\s*)?(?:pp?\.\s*)?\d+\s*[-–]\s*\d+|Art\.\s*no\.\s*\d+)',core[vol.end():],re.I):
+    if not vol or not re.match(r'\d+(?:\(\d+\))?,\s*(?:(?:no\.\s*\d+,\s*)?(?:pp?\.\s*)?\d+\s*[-–]\s*\d+|Art\.\s*no\.\s*\d+|\d+[.,]?\s*$)',core[vol.end():],re.I):
         return None
     prefix = core[:vol.start()].rstrip()
     if not prefix.endswith(','):
@@ -128,23 +133,31 @@ def check(s, flags, separator='either', marks=None):
         mark(end-1,end,msg)
 
     link = LINK.search(s)
-    core = s[:link.start()].rstrip() if link else s
+    doi = find_doi(s)
+    link_start = min(link.start() if link else len(s), doi.start if doi else len(s))
+    core = s[:link_start].rstrip()
     year = YEAR.search(core)
+    conference = year and CONFERENCE.search(core[year.end():])
+    issues = []
     # A chapter citation such as "Title. in Handbook of ..." is a book
     # reference, not an unknown journal citation.
     if year and re.search(r'\b(?:in\s+(?:the\s+)?(?:handbook|book)\b|handbook\s+of\b)', core, re.I):
-        return []
-    if not year or 'springer' in core.lower() or re.search(r'\b(?:thesis|proceedings)\b|\beds?\.|[.,]\s+in\s+[A-Z]',core,re.I):
+        if link_start < len(s) and not core.endswith(('.', ',')):
+            point(len(core), 'Review missing separator before link')
+        return issues
+    if not year or (not conference and ('springer' in core.lower() or re.search(
+            r'\b(?:thesis|proceedings)\b|\beds?\.|[.,]\s+in\s+[A-Z]', core, re.I))):
         return ['Review source type or year']
-    issues = []
     if not core[:year.start()].rstrip().endswith('.'):
         point(len(core[:year.start()].rstrip()),'Expected full stop before year')
     if core[year.end():year.end()+1] != '.':
         point(year.end()+int(core[year.end():year.end()+1] in (',',';',':')),'Expected full stop after year')
-    if not link and not core.endswith('.'):
+    if link_start == len(s) and not core.endswith('.'):
         point(len(core),'Expected final full stop')
-    if link and not core.endswith(('.',',')):
+    if link_start < len(s) and not core.endswith(('.',',')):
         point(len(core),'Review missing separator before link')
+    if conference:
+        return issues
     vol = VOLUME.search(core, year.end())
     if not vol:
         return issues + ['Review journal and volume manually']

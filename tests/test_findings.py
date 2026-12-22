@@ -41,3 +41,32 @@ class StructuredFindings(unittest.TestCase):
         text = 'A. Rao. 2024. Safety, IEEE Access, vol. 16, Art no. 1234.'
         findings = validate_reference(text, [False]*len(text))
         self.assertTrue(any(f.rule_id == 'ARTICLE_NUMBER_FORMAT' for f in findings))
+
+    def test_doi_with_invisible_characters_is_malformed_with_original_span(self):
+        for link in ('https://doi.\u200corg/10.1234/example',
+                     'https://doi.org/10.\u200c1234/example',
+                     'https://doi.org/10.1234/exa\u200cmple',
+                     'https://doi.org/10.1234/example\u200c'):
+            with self.subTest(link=link):
+                text = f'A. Rao. 2024. Test citation, IEEE Access, 16(2), 10-20. {link}.'
+                doi_findings = [f for f in validate_reference(text, [False]*len(text))
+                                if f.rule_id.startswith('DOI_')]
+                self.assertEqual([f.rule_id for f in doi_findings], ['DOI_MALFORMED'])
+                finding = doi_findings[0]
+                self.assertEqual(text[finding.start:finding.end], link)
+                self.assertEqual(finding.suggestion, 'https://doi.org/10.1234/example')
+
+    def test_journal_abbreviation_is_not_mistaken_for_title_separator(self):
+        text = ('E. Kannan. 2019. Improvement in film cooling effectiveness, '
+                'J. Thermal Sci. & Engg. Apps., 11(2), 021014. https://doi.org/10.1115/1.4041937.')
+        findings = validate_reference(text, [False]*len(text))
+        self.assertNotIn('TITLE_SEPARATOR', {f.rule_id for f in findings})
+        with_period = text.replace('effectiveness,', 'effectiveness.')
+        findings = validate_reference(with_period, [False]*len(with_period))
+        comma = next(f for f in findings if f.rule_id == 'TITLE_SEPARATOR')
+        self.assertEqual(comma.start, with_period.index('effectiveness.') + len('effectiveness'))
+
+    def test_handbook_chapter_requires_separator_before_doi(self):
+        text = 'A. Rao. 2024. Road safety. Handbook of Road Safety, 1-24 https://doi.org/10.1234/chapter.'
+        findings = validate_reference(text, [False]*len(text))
+        self.assertIn('Review missing separator before link', [f.message for f in findings])
