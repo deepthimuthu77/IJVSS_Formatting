@@ -145,6 +145,7 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await page.waitForSelector('#current');
   assert.match(await page.innerText('.citation'), /2024,/);
   assert.equal(await page.locator('#results li').count(), 1);
+  assert.ok(await page.locator('#open-session').evaluate(el => el.offsetHeight < 32 && el.scrollWidth <= el.clientWidth));
   assert.ok(await page.locator('.operation button').first().evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
   await page.click('.entry-nav .more-actions');
   await page.getByRole('menuitem', {name: 'Locate next edit'}).click();

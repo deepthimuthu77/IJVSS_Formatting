@@ -453,5 +453,6 @@ dialog::backdrop { background: #13193462; }
 #session-status { color: var(--brand); }
 #session-code { margin-bottom: 8px; min-height: 100px; font: .85rem monospace; }
 #undo-review, #redo-review { font-size: 1.22rem; line-height: 1; min-width: 36px; padding: 4px; }
-.word #open-session { min-height: 24px; padding: 0; font-size: .8rem; }
+.word #open-session { flex-shrink: 0; white-space: nowrap; min-height: 24px; padding: 0; font-size: .8rem; }
 .word .reading-progress { gap: 8px; }
+.word .reading-progress progress { flex: 1; width: 0; }
