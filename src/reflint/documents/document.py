@@ -24,17 +24,68 @@ SPACE = '{http://www.w3.org/XML/1998/namespace}space'
 PROTECTED = 'Contains links, fields, annotations or complex formatting. Edit this reference in Word.'
 
 
-def ordinary(p, targets):
+def barriers(p, targets):
+    """Return immutable spans in trimmed text. Unknown structures protect the paragraph."""
+    if any(p.iter(W+'rPrChange', W+'pPrChange', W+'vanish', W+'webHidden',
+                  W+'ins', W+'del', W+'moveFrom', W+'moveTo')):
+        return None
+    pos, opened, fields, spans = 0, {}, [], []
     for child in p:
-        if child.tag == W + 'pPr':
+        tag = child.tag
+        if tag in (W+'pPr', W+'proofErr'):
             continue
-        if child.tag == W+'hyperlink' and child.get(RID) in targets and all(
+        if tag in (W+'bookmarkStart', W+'bookmarkEnd', W+'commentRangeStart', W+'commentRangeEnd'):
+            name = xml.QName(child).localname
+            key = (name.removesuffix('Start').removesuffix('End'), child.get(W+'id'))
+            if key[1] is None or (name.endswith('Start') == (key in opened)):
+                return None
+            if name.endswith('Start'):
+                opened[key] = pos
+            else:
+                spans.append((opened.pop(key), pos))
+            continue
+        if tag == W+'r':
+            nodes = [n for n in child if n.tag != W+'rPr']
+            if len(nodes) != 1:
+                return None
+            node, = nodes
+            if node.tag == W+'fldChar':
+                kind = node.get(W+'fldCharType')
+                if kind == 'begin':
+                    fields.append(pos)
+                elif kind == 'end' and fields:
+                    spans.append((fields.pop(), pos))
+                elif kind != 'separate' or not fields:
+                    return None
+                continue
+            if node.tag == W+'instrText' and fields:
+                continue
+            if node.tag == W+'commentReference':
+                spans.append((pos, pos))
+                continue
+            if node.tag != W+'t':
+                return None
+        elif tag == W+'hyperlink' and child.get(RID) in targets and all(
                 n.tag == W+'r' and all(v.tag in (W+'rPr', W+'t') for v in n) for n in child):
-            continue
-        if (child.tag != W + 'r' or any(n.tag not in (W+'rPr', W+'t') for n in child)
-                or len(child.findall(W+'t')) != 1):
-            return False
-    return not any(p.iter(W+'rPrChange', W+'pPrChange', W+'vanish', W+'webHidden'))
+            pass
+        elif tag == W+'fldSimple' and all(n.tag == W+'r' and all(
+                v.tag in (W+'rPr', W+'t') for v in n) for n in child):
+            spans.append((pos, pos + sum(len(n.text or '') for n in child.iter(W+'t'))))
+        else:
+            return None
+        pos += sum(len(n.text or '') for n in child.iter(W+'t'))
+    if fields or opened:
+        return None
+    raw = ''.join(n.text or '' for n in p.iter(W+'t'))
+    if pos != len(raw):
+        return None
+    leading = len(raw) - len(raw.lstrip())
+    return [(a - leading, b - leading) for a, b in spans]
+
+
+def touches(change, spans):
+    lo, hi = change['start'], change['end']
+    return any((a <= lo <= b if lo == hi else lo < b and hi > a) for a, b in spans)
 
 
 def piece(run, text, italic=None):
@@ -87,7 +138,8 @@ def apply_changes(p, changes, rels):
     """Edit ordinary runs or a single explicitly approved, whole DOI hyperlink."""
     text, flags = read_paragraph(p)
     targets = target_map(rels)
-    if not ordinary(p, targets):
+    spans = barriers(p, targets)
+    if spans is None or any(touches(change, spans) for change in changes):
         raise ValueError(PROTECTED)
     expected = render(text, changes, flags)
     original_links = hyperlinks(p, targets)
@@ -223,8 +275,11 @@ def process(raw, scan, selections=None, *, web=False, citations=False):
                     ref['links'] = hyperlinks(paragraphs[idx], targets)
                     if web:
                         ref['source_id'] = paragraph_key(key, idx)
-                    if not ordinary(paragraphs[idx], targets):
+                    spans = barriers(paragraphs[idx], targets)
+                    if spans is None or any(a <= 0 and b >= len(ref['text']) for a, b in spans):
                         ref['protected'] = PROTECTED
+                    elif spans:
+                        ref['barriers'] = spans
                 return report
             if not isinstance(selections, list) or len(selections) > len(refs):
                 raise ValueError('Invalid selection. Scan again.')

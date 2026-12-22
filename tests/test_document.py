@@ -63,6 +63,51 @@ class ExportTests(TestCase):
             with self.assertRaisesRegex(ValueError, 'objects'):
                 process(buf.getvalue(), scan)
 
+    def test_can_edit_around_bookmarks_comments_and_fields_but_not_inside(self):
+        for marker in ('bookmark', 'commentRange', 'fldSimple', 'complexField'):
+            with self.subTest(marker=marker):
+                buf = BytesIO()
+                with ZipFile(BytesIO(document())) as old, ZipFile(buf, 'w') as new:
+                    doc = xml.fromstring(old.read(DOC))
+                    p = list(doc.iter(W+'p'))[2]
+                    p.clear()
+
+                    def run(parent, value):
+                        xml.SubElement(xml.SubElement(parent, W+'r'), W+'t').text = value
+
+                    before, after = TEXT.split('IEEE Access')
+                    run(p, before)
+                    if marker == 'fldSimple':
+                        run(xml.SubElement(p, W+marker, {W+'instr': 'REF journal'}), 'IEEE Access')
+                    elif marker == 'complexField':
+                        def field(kind):
+                            xml.SubElement(xml.SubElement(p, W+'r'), W+'fldChar', {W+'fldCharType': kind})
+                        field('begin')
+                        xml.SubElement(xml.SubElement(p, W+'r'), W+'instrText').text = ' REF journal '
+                        field('separate')
+                        run(p, 'IEEE Access')
+                        field('end')
+                    else:
+                        xml.SubElement(p, W+marker+'Start', {W+'id': '7'})
+                        run(p, 'IEEE Access')
+                        xml.SubElement(p, W+marker+'End', {W+'id': '7'})
+                    run(p, after)
+                    protected = [xml.tostring(child) for child in list(p)[1:-1]]
+                    new.writestr(DOC, xml.tostring(doc))
+                    new.writestr('[Content_Types].xml', '<Types/>')
+                raw = buf.getvalue()
+                self.assertEqual(process(raw, scan)['references'][0]['barriers'],
+                                 [(len(before), len(before) + len('IEEE Access'))])
+                options = choices(raw)
+                with self.assertRaisesRegex(ValueError, 'complex'):
+                    process(raw, scan, options)
+                options[0]['items'] = [op for op in options[0]['items'] if op['rule'] == 'YEAR_PUNCTUATION']
+                revised = process(raw, scan, options)
+                with ZipFile(BytesIO(revised)) as src:
+                    p = list(xml.fromstring(src.read(DOC)).iter(W+'p'))[2]
+                    self.assertIn('2024. Road', read_paragraph(p)[0])
+                    self.assertEqual(protected, [xml.tostring(child) for child in list(p)[-1-len(protected):-1]])
+
     def test_exact_changes_and_second_pass(self):
         raw = document()
         self.assertEqual(process(raw, scan, []), raw)

@@ -57,6 +57,68 @@ function safeWordContent(xml, singleRun) {
     Array.from(runs).every(run => Array.from(run.children).every(n => ['t', 'rPr'].includes(n.localName)));
 }
 
+// Match the backend's read-only spans using Word's live paragraph XML.
+function wordBarriers(xml, expected) {
+  if (safeWordContent(xml, false)) return [];
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const body = doc.getElementsByTagNameNS(ns, 'body')[0];
+  const list = body?.getElementsByTagNameNS(ns, 'p');
+  if (list?.length !== 1 || doc.getElementsByTagName('parsererror').length) return null;
+  const p = list[0], spans = [], fields = [], opened = new Map();
+  if (['vanish', 'webHidden', 'pPrChange', 'rPrChange', 'ins', 'del', 'moveFrom', 'moveTo']
+    .some(n => p.getElementsByTagNameNS(ns, n).length)) return null;
+  let text = '', pos = 0;
+  for (const node of p.children) {
+    const tag = node.localName;
+    if (node.namespaceURI !== ns) return null;
+    if (['pPr', 'proofErr'].includes(tag)) continue;
+    const marker = /^(bookmark|commentRange)(Start|End)$/.exec(tag);
+    if (marker) {
+      const id = node.getAttributeNS(ns, 'id');
+      const key = marker[1] + id;
+      if (id == null || (marker[2] === 'Start') === opened.has(key)) return null;
+      if (marker[2] === 'Start') opened.set(key, pos);
+      else { spans.push([opened.get(key), pos]); opened.delete(key); }
+      continue;
+    }
+    if (tag === 'r') {
+      const parts = Array.from(node.children).filter(v => v.localName !== 'rPr');
+      if (parts.length !== 1) return null;
+      const part = parts[0];
+      if (part.localName === 'fldChar') {
+        const kind = part.getAttributeNS(ns, 'fldCharType');
+        if (kind === 'begin') fields.push(pos);
+        else if (kind === 'end' && fields.length) spans.push([fields.pop(), pos]);
+        else if (kind !== 'separate' || !fields.length) return null;
+        continue;
+      }
+      if (part.localName === 'instrText' && fields.length) continue;
+      if (part.localName === 'commentReference') { spans.push([pos, pos]); continue; }
+      if (part.localName !== 't') return null;
+    } else if (!['hyperlink', 'fldSimple'].includes(tag) ||
+      !Array.from(node.children).every(r => r.localName === 'r' &&
+        Array.from(r.children).every(v => ['rPr', 't'].includes(v.localName)))) return null;
+    const value = Array.from(node.getElementsByTagNameNS(ns, 't'), n => n.textContent).join('');
+    const end = pos + Array.from(value).length;
+    if (tag === 'fldSimple') spans.push([pos, end]);
+    pos = end;
+    text += value;
+  }
+  if (opened.size || fields.length || text.trim() !== expected.trim()) return null;
+  const leading = Array.from(text).length - Array.from(text.trimStart()).length;
+  return spans.map(([a, b]) => [a - leading, b - leading]);
+}
+
+function intersectsWordSpan(spans, proposal) {
+  const anchor = proposal.before || '';
+  const text = proposal.reference_text;
+  const offset = anchor ? text.indexOf(anchor) : text.length;
+  if (offset < 0) return true;
+  const start = Array.from(text.slice(0, offset)).length;
+  return overlapsBarrier(spans, start, start + Array.from(anchor).length);
+}
+
 function wordLinks(xml) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const links = Array.from(doc.getElementsByTagNameNS('*', 'hyperlink'));
@@ -96,7 +158,8 @@ function prepareWordEdit(paragraphs, proposal) {
 
 function locateWordEdit(entry) {
   const {proposal, whole, matches} = entry;
-  if (!safeWordContent(whole.value, false)) {
+  const spans = wordBarriers(whole.value, proposal.reference_text);
+  if (!spans || intersectsWordSpan(spans, proposal)) {
     throw new Error('This reference contains protected or complex Word content. Edit it manually.');
   }
   const links = wordLinks(whole.value);
@@ -457,7 +520,8 @@ async function readReferences(context) {
         offset = position + wordText.length;
       }
       let codeUnit = 0;
-      paragraphs[index] = {text, links: xml ? wordLinks(xml.value) : null, italics: Array.from(text, char => {
+      const barriers = xml && !(canMarkup && hasMarkup()) ? wordBarriers(xml.value, text) : [];
+      paragraphs[index] = {text, barriers, links: xml ? wordLinks(xml.value) : null, italics: Array.from(text, char => {
         const italic = italics[codeUnit];
         codeUnit += char.length;
         return italic;
@@ -507,6 +571,8 @@ async function scanParagraphs(paragraphs) {
         throw new Error('Word paragraph positions could not be verified. Scan again.');
       }
       ref.paragraph_index = index;
+      if (paragraphs[index].barriers === null) ref.protected = 'Protected or complex Word content. Check it manually.';
+      else ref.barriers = paragraphs[index].barriers;
       ref.reference_number = offset + i + 1;
       // Only approved operations from extraction can authorize document edits.
       ref.minor_corrections = [];

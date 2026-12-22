@@ -188,7 +188,7 @@ function renderTable(rows) {
     if (approved) decisions.append(element('small', approved + ' approved', 'ok'));
     if (ref.protected || ref.extractionFailed || ref.extraction?.extraction_error) {
       decisions.append(element('small', ref.protected ? 'Protected' : 'Incomplete', 'attention'));
-    } else if (pending || box?.operations.some(op => op.action === 'review' || (op.action === 'approve' && !op.change))) {
+    } else if (pending || box?.operations.some(op => op.manual_only || op.action === 'review' || (op.action === 'approve' && !op.change))) {
       decisions.append(element('small', pending ? 'Verify · ' + pending : 'Manual check', 'attention'));
     } else if (!ops.length && !approved && !ref.repeat && !ref.similar && !ref.citationIssue) decisions.append(element('small', 'Clear', 'ok'));
     tr.append(col, name, before, after, decisions);

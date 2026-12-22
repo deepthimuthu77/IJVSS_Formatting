@@ -201,6 +201,10 @@ function preview(ref) {
   if (!parts.some(p => p.changed) || !isBrowser) {
     const plan = ref.extraction?.plan;
     if (!plan?.changes || ref.protected) return;
+    if (ref.extraction.glassbox.operations.some(op => op.manual_only)) {
+      if (editable(ref).length) area.append(element('h3', 'Eligible edits only', 'caption'), partText(ref, true));
+      return;
+    }
     area.append(element('h3', 'Proposed reference', 'caption'));
     const text = element('p', null, 'citation');
     const chars = Array.from(plan.text);
@@ -428,6 +432,7 @@ function renderDetail(ref, index) {
   if (extraction?.publication?.notices.length) detail.append(element('p',
     'Publication alert · ' + extraction.publication.notices.map(n => n.label).join(', ') + '. See Verification.', 'notice'));
   if (ref.protected) detail.append(element('p', ref.protected, 'notice'));
+  else if (ref.barriers?.length) detail.append(element('p', 'Word annotations and fields stay protected. Only separate text can be edited.', 'hint'));
   if (!isBrowser) detail.append(control('Go to reference in Word', async () => {
     try { await jumpToReference(ref); }
     catch (error) { statusLine.textContent = error.message; }

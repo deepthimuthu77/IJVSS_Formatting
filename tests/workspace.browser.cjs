@@ -506,3 +506,19 @@ test('review history and resume use fresh operations and reject a different sour
   await page.click('#approve-picks');
   assert.match(await page.innerText('#selected'), /^2 changes/);
 });
+
+test('Word locks field results and bookmarks while leaving unrelated edits available', async t => {
+  const page = await open(t, 340);
+  await page.goto(url + '/taskpane.html');
+  const result = await page.evaluate(() => {
+    const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>2024, Road, </w:t></w:r><w:bookmarkStart w:id="2"/>' +
+      '<w:r><w:t>Traffic</w:t></w:r><w:bookmarkEnd w:id="2"/><w:fldSimple w:instr="REF page">' +
+      '<w:r><w:t>45</w:t></w:r></w:fldSimple></w:p></w:body></w:document>';
+    const reference_text = '2024, Road, Traffic45';
+    const spans = wordBarriers(xml, reference_text);
+    return ['2024,', 'Traffic', '45'].map(before => intersectsWordSpan(spans, {before, reference_text}))
+      .concat([wordBarriers(xml.replace('<w:bookmarkEnd w:id="2"/>', ''), reference_text)]);
+  });
+  assert.deepEqual(result, [false, true, true, null]);
+});

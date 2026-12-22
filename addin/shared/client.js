@@ -137,12 +137,27 @@ function renderFieldChecks(details, checks, category) {
   }
 }
 
+function overlapsBarrier(spans, start, end) {
+  return spans.some(([a, b]) => start === end ? a <= start && start <= b : start < b && end > a);
+}
+
 function applyDecisions(ref, data) {
   const box = ref.extraction.glassbox;
   if (!box) {
     ref.minor_corrections = [];
     ref.extractionFailed = true;
     return;
+  }
+  for (const op of box.operations) {
+    if (!op.change) continue;
+    const blocked = !isBrowser && ref.barriers?.length ?
+      intersectsWordSpan(ref.barriers, wordProposal(ref, op)) :
+      overlapsBarrier(ref.barriers || [], op.change.start, op.change.end);
+    if (blocked) {
+      op.manual_only = true;
+      op.reason = 'This edit touches a protected Word range. Check it manually.';
+      box.needs_review = box.needs_action = box.formatting_review = true;
+    }
   }
   ref.findings = ref.findings.filter(finding => {
     const skipped = box.operations.some(op => ['skip', 'linked'].includes(op.action) && op.rule === finding.rule_id &&
@@ -157,7 +172,7 @@ function applyDecisions(ref, data) {
     data.summary.warnings++;
   }
   // Rescan after one unique edit per paragraph so positions cannot drift.
-  const ready = box.operations.find(op => op.action === 'auto' && op.edit);
+  const ready = box.operations.find(op => !ref.protected && !op.manual_only && op.action === 'auto' && op.edit);
   ref.minor_corrections = ready ? [{...ready.edit, paragraph_index: ref.paragraph_index,
     reference_number: ref.reference_number, reference_text: ref.text}] : [];
 }
