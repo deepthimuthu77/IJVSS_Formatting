@@ -140,6 +140,9 @@ lookupButton.addEventListener('click', async () => {
 
 function matchesFilter(ref, category) {
   if (category === 'all') return true;
+  if (category.startsWith('field-')) {
+    return Boolean(ref.extraction?.review_fields?.some(entry => entry.field === category.slice(6)));
+  }
   if (category === 'extraction') return Boolean(ref.extraction?.review.length);
   if (category === 'clear') return ref.findings.length === 0;
   return ref.findings.some(f => f.severity === category);
@@ -151,7 +154,13 @@ function renderSummary() {
   if (!lastScan) return;
   const filters = [['all', 'All references'], ['error', 'With errors'],
                    ['warning', 'With warnings'], ['clear', 'No findings']];
-  if (lastScan.engine) filters.push(['extraction', 'Extraction and DOI review']);
+  if (lastScan.engine) {
+    filters.push(['extraction', 'Extraction and DOI review']);
+    for (const [key, label] of Object.entries(fieldLabels)) {
+      const category = 'field-' + key;
+      if (lastScan.references.some(ref => matchesFilter(ref, category))) filters.push([category, label]);
+    }
+  }
   for (const [value, label] of filters) {
     const count = lastScan.references.filter(ref => matchesFilter(ref, value)).length;
     const tile = document.createElement('button');
@@ -165,6 +174,30 @@ function renderSummary() {
       render();
     });
     summary.append(tile);
+  }
+}
+
+const fieldLabels = {doi: 'DOI', authors: 'Authors', year: 'Year', title: 'Title', venue: 'Publication',
+  volume: 'Volume', issue: 'Issue', pages: 'Pages or article number', source: 'Source details'};
+
+function fieldValue(value) {
+  if (Array.isArray(value)) return value.join(', ') || 'Not extracted';
+  return String(value || 'Not extracted');
+}
+
+function renderFieldChecks(details, checks, category) {
+  for (const entry of checks || []) {
+    if (category.startsWith('field-') && category !== 'field-' + entry.field) continue;
+    const check = document.createElement('p');
+    check.className = 'finding review';
+    const label = document.createElement('strong');
+    label.textContent = fieldLabels[entry.field] || 'Reference';
+    check.append(label);
+    if (entry.field !== 'source') check.append(' · ' + fieldValue(entry.value));
+    if (entry.crossref && fieldValue(entry.crossref) !== 'Not extracted') {
+      check.append('\nCrossref · ' + fieldValue(entry.crossref));
+    }
+    details.append(check);
   }
 }
 
@@ -202,6 +235,7 @@ function render() {
     citation.textContent = ref.text;
     details.append(title, citation);
     if (ref.extraction) {
+      renderFieldChecks(details, ref.extraction.review_fields, filter);
       const extracted = document.createElement('p');
       const {fields, doi_status} = ref.extraction;
       const doiLabel = doi_status === 'no_doi' ? 'No DOI' : 'DOI ' + doi_status;

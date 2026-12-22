@@ -18,6 +18,25 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    @patch('reflint.pipeline.lookup', return_value=WORK)
+    @patch('reflint.pipeline.extract', return_value=FIELDS)
+    def test_field_review_is_read_only(self, extract, lookup):
+        lookup.return_value = dict(WORK, page='44-53')
+        row = review([CITED], 'deep', None, True)[0]
+        self.assertEqual(row['review_fields'], [
+            {'field': 'pages', 'value': '45-53', 'crossref': '44-53'}])
+        self.assertIn('Check pages', row['review'])
+        self.assertEqual(row['fields']['pages'], '45-53')
+        lookup.return_value = WORK
+        self.assertFalse(review([CITED], 'deep', None, True)[0]['review_fields'])
+
+    def test_field_review_includes_unparsed_issue(self):
+        from reflint.review_fields import review_fields
+        row = dict(fields=dict(FIELDS, issue=None), doi_status='uncertain',
+                   review=['Insufficient matching title, author and year evidence'])
+        checks = review_fields(CITED.replace('12(2)', '12 (2)'), row, dict(WORK, issue=None))
+        self.assertIn('issue', {entry['field'] for entry in checks})
+
     def test_spelling_and_expanded_names_need_locators(self):
         text = CITED.replace('A. Rao', 'A.V. Rao').replace('Road safety', 'Road safety modelling')
         raw = dict(FIELDS, title='Road safety modelling')

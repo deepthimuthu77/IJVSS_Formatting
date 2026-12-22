@@ -89,6 +89,9 @@ authors, dates and publication details before clearing a warning. It never
 inserts a DOI during extraction.
 The separate **Find and verify DOIs** action can search by title or citation.
 An identity match does not certify IJVSS formatting or resolve every field.
+After extraction, select a field in the review toolbar to inspect its extracted
+value alongside available Crossref evidence. A reference can appear in several
+filters. These checks leave the original warnings and the manuscript intact.
 
 ## Local web interface
 

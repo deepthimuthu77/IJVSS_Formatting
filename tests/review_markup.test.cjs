@@ -43,6 +43,20 @@ test('scan reads italics only within References and preserves Word paragraph ind
   assert.equal(scope.matchesFilter({findings: [{severity: 'warning'}]}, 'extraction'), false);
   assert.equal(scope.matchesFilter({extraction: {review: ['Check title']}}, 'extraction'), true);
   assert.equal(scope.matchesFilter({extraction: {review: []}}, 'extraction'), false);
+  const checks = [{field: 'authors', value: ['Lee', 'Rao']},
+                  {field: 'issue', value: null, crossref: '3'}];
+  const ref = {extraction: {review_fields: checks}};
+  assert.equal(scope.matchesFilter(ref, 'field-authors'), true);
+  assert.equal(scope.matchesFilter(ref, 'field-pages'), false);
+  assert.equal(scope.matchesFilter({}, 'field-issue'), false);
+  const create = () => ({children: [], append(item) { this.children.push(item); }});
+  scope.document.createElement = create;
+  const details = create();
+  scope.renderFieldChecks(details, checks, 'field-issue');
+  assert.equal(details.children.length, 1);
+  assert.equal(details.children[0].children[0].textContent, 'Issue');
+  assert.match(details.children[0].children[1], /Not extracted/);
+  assert.match(details.children[0].children[2], /Crossref.*3/);
 });
 
 test('the pane switches engines between scans and keeps Crossref opt-in', async () => {

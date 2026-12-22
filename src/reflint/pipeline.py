@@ -12,6 +12,7 @@ from .crossref_verify import API, cached_request
 from .doi import find_doi
 from .grobid import PORTS, extract
 from .reconcile import reconcile
+from .review_fields import review_fields
 from .title_search import assess, query_title, search
 
 
@@ -68,4 +69,6 @@ def review(texts, engine, cache, online=False, search_titles=False):
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])
+    for (text, _, doi), row in zip(results, rows):
+        row['review_fields'] = review_fields(text, row, pending[doi].result() if doi in pending else None)
     return rows
