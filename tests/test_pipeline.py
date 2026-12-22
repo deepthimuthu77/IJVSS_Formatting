@@ -18,6 +18,17 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_journal_alias_requires_support(self):
+        text = CITED.replace('IEEE Access', 'J. Wind Engg.')
+        fields = dict(FIELDS, venue='J. Wind Engg.')
+        work = dict(WORK, **{'container-title': ['Journal of Wind Engineering']})
+        result = reconcile(text, fields, work)
+        self.assertFalse(result['review'])
+        self.assertEqual(result['fields']['venue'], fields['venue'])
+        self.assertFalse(reconcile(text, result['fields'], work)['review'])
+        for other in (dict(work, volume='14'), dict(work, **{'container-title': ['Journal of Wind Energy']})):
+            self.assertIn('Check publication venue', reconcile(text, fields, other)['review'])
+
     def test_tei(self):
         xml = """<biblStruct xmlns="urn:tei"><analytic><title>Road safety</title>
         <author><surname>Rao</surname></author><idno type="DOI">10.1234/example</idno>

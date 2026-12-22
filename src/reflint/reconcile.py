@@ -55,6 +55,43 @@ TAIL = re.compile(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,; /]+'
                   r'(?P<pages>\d+\s*[-\u2013]\s*\d+)(?:\s*/\s*\d{4})?\.?$')
 
 
+def journal_alias(printed, published):
+    """Compare whole tokens, retaining series letters and subject qualifiers."""
+    aliases = {'j': 'journal', 'engg': 'engineering', 'int': 'international',
+               'sci': 'science', 'tech': 'technology', 'mat': 'materials',
+               'trans': 'transactions', 'res': 'research', 'adv': 'advanced',
+               'mfg': 'manufacturing', 'veh': 'vehicle'}
+
+    def tokens(value):
+        return re.findall(r'\w+', html.unescape(value or '').lower().replace('&', ' and '))
+
+    left, right = tokens(printed), tokens(published)
+    if right[:1] == ['the'] and left[:1] != ['the']:
+        right = right[1:]
+    for i, token in enumerate(left):
+        if token == 'j' and right[i:i + 2] == ['journal', 'of'] and left[i + 1:i + 2] != ['of']:
+            left.insert(i + 1, 'of')
+    return len(left) == len(right) >= 2 and all(
+        a == b or aliases.get(a) == b for a, b in zip(left, right))
+
+
+def journal_evidence(body, fields, work):
+    tail = TAIL.search(body)
+    if not tail or work.get('type') != 'journal-article':
+        return False
+    if not author_prefix(body, fields.get('authors') or []):
+        return False
+    prefix = ''.join(key(fields.get(k)) for k in ('year', 'title', 'venue'))
+    if not fields.get('venue') or not key(body[:tail.start()]).endswith(prefix):
+        return False
+    for k in ('volume', 'issue', 'pages'):
+        expected = str(work.get('page' if k == 'pages' else k) or '')
+        if not (expected.replace('\u2013', '-') == (tail[k] or '').replace('\u2013', '-')
+                == (fields.get(k) or '').replace('\u2013', '-')):
+            return False
+    return True
+
+
 def reconcile(text, extracted, work=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
@@ -118,6 +155,9 @@ def reconcile(text, extracted, work=None):
             if venue and not venue_matches(fields.get('venue'), venue):
                 if key(venue) and after.startswith(key(venue)):
                     fields['venue'] = venue
+                elif (journal_alias(fields.get('venue'), venue)
+                      and journal_evidence(body, fields, work)):
+                    pass
                 elif work.get('type') in ('journal-article', 'proceedings-article'):
                     reasons.append('Check publication venue')
             numeric = {'volume': 'volume', 'issue': 'issue', 'pages': 'page'}
