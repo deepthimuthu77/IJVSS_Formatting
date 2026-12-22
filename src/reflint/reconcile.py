@@ -72,6 +72,40 @@ def folded(value):
                    if not unicodedata.combining(c))
 
 
+SPELLINGS = {
+    'modelling': 'modeling', 'optimisation': 'optimization',
+    'characterisation': 'characterization', 'aluminium': 'aluminum',
+    'behaviour': 'behavior', 'hybridisation': 'hybridization',
+    'normalisation': 'normalization', 'fibre': 'fiber', 'tyre': 'tire',
+    'centre': 'center', 'optimised': 'optimized', 'analysing': 'analyzing',
+}
+
+
+def title_words(value):
+    words = re.findall(r'\w+|[+-]', value.casefold())
+    return [SPELLINGS.get(word, word) for word in words]
+
+
+def printed_families(prefix, names, families):
+    """Allow expanded family prefixes only when their initials are printed."""
+    if not names or len(names) != len(families) or not surname_evidence(prefix, names):
+        return False
+    parts = re.split(r',\s*(?:and\s+)?|\s+and\s+', prefix.strip(' .,'))
+    if len(parts) != len(names):
+        return False
+    for part, name, family in zip(parts, names, families):
+        if folded(name) == folded(family):
+            continue
+        words = re.split(r'[\s-]+', family.strip())
+        initials = re.findall(r'([^\W\d_])\.', part)
+        if (len(words) < 2 or not all(words) or len(initials) < len(words)
+                or folded(words[-1]) != folded(name)
+                or folded(''.join(initials[1:]))[-len(words) + 1:] != folded(
+                    ''.join(word[0] for word in words[:-1]))):
+            return False
+    return True
+
+
 JOURNAL_NAMES = {
     'International Journal of Vehicle Structures and Systems': (
         'Int J Vehicle Structures & Systems', 'Int J Veh Struct Syst'),
@@ -268,6 +302,18 @@ def reconcile(text, extracted, work=None):
         equivalent_names = (bool(authors) and list(map(folded, authors)) == list(map(folded, printed_names))
                             and author_prefix(body, printed_names) and journal_evidence(body, fields, work))
         author_match = author_match or equivalent_names
+        if (year and len(YEAR.findall(body)) == 1 and fields.get('title')
+                and journal_evidence(body, fields, work)
+                and len(authors) == len(work.get('author') or [])):
+            printed = fields['title']
+            subtitle = (work.get('subtitle') or [''])[0]
+            full = plain + (': ' + html.unescape(subtitle) if subtitle else '')
+            # Preserve the printed spelling. Never replace it with the provider variant.
+            if (len(key(printed)) >= 15 and key(body).count(key(printed)) == 1
+                    and title_words(printed) == title_words(full)
+                    and printed_families(body[:year.start()], printed_names, authors)):
+                present = author_match = equivalent_names = True
+                title = key(printed)
         if (present and author_match and year and len(YEAR.findall(body)) == 1
                 and str(pub_year) != year.group() and journal_evidence(body, fields, work)):
             for source in ('published-print', 'published-online'):

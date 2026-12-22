@@ -18,6 +18,27 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_spelling_and_expanded_names_need_locators(self):
+        text = CITED.replace('A. Rao', 'A.V. Rao').replace('Road safety', 'Road safety modelling')
+        raw = dict(FIELDS, title='Road safety modelling')
+        work = dict(WORK, author=[{'family': 'Venkata Rao'}], title=['Road safety modeling'])
+        result = reconcile(text, raw, work)
+        self.assertFalse(result['review'])
+        self.assertEqual(result['fields'], dict(raw, doi=DOI))
+        second = reconcile(text, result['fields'], work)
+        self.assertFalse(second['review'])
+        self.assertFalse(second['recovered_fields'])
+        for other in (dict(work, page='1-2'), dict(work, title=['Road safety monitoring']),
+                      dict(work, author=[{'family': 'Dev Rao'}])):
+            self.assertTrue(reconcile(text, raw, other)['review'])
+
+    def test_subtitle_is_part_of_printed_title(self):
+        text = CITED.replace('Road safety', 'Road safety: a survey')
+        raw = dict(FIELDS, title='Road safety: a survey')
+        work = dict(WORK, subtitle=['a survey'])
+        self.assertEqual(reconcile(text, raw, work)['fields']['title'], raw['title'])
+        self.assertTrue(reconcile(text, raw, dict(work, subtitle=['other']))['review'])
+
     def test_final_evidence_checks(self):
         work = dict(WORK, issue=None)
         result = reconcile(CITED, dict(FIELDS, issue=None), work)
