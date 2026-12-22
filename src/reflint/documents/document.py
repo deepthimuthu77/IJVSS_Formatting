@@ -84,7 +84,7 @@ def make_link(run, url, rels):
 
 
 def apply_changes(p, changes, rels):
-    """Split only selected ordinary runs. Leave hyperlinks and all other runs intact."""
+    """Edit ordinary runs or a single explicitly approved, whole DOI hyperlink."""
     text, flags = read_paragraph(p)
     targets = target_map(rels)
     if not ordinary(p, targets):
@@ -92,12 +92,25 @@ def apply_changes(p, changes, rels):
     expected = render(text, changes, flags)
     original_links = hyperlinks(p, targets)
     added = [c['url'] for c in changes if c.get('url')]
-    if len(added) > 1 or (added and original_links):
+    updates = [c['previous_url'] for c in changes if 'previous_url' in c]
+    if len(added) > 1 or (added and original_links != updates):
         raise ValueError('Cannot safely insert another link here.')
     raw = ''.join(n.text or '' for n in p.iter(W+'t'))
     leading = len(raw) - len(raw.lstrip())
     for change in sorted(changes, key=lambda c: (c['start'], c['end']), reverse=True):
         lo, hi = change['start'], change['end']
+        if 'previous_url' in change:
+            link, = p.findall(W+'hyperlink')
+            runs = link.findall(W+'r')
+            if (len(runs) != 1 or len(runs[0].findall(W+'t')) != 1
+                    or runs[0].findtext(W+'t') != text[lo:hi] or text.count(text[lo:hi]) != 1
+                    or any(link.get(W+k) for k in ('anchor', 'docLocation'))):
+                raise ValueError('The DOI spans different text or styles. Check the link in Word.')
+            # Relationships can be shared by other paragraphs. Allocate a fresh ID.
+            revised = make_link(runs[0], change['url'], rels)
+            link.set(RID, revised.get(RID))
+            link.replace(runs[0], revised[0])
+            continue
         offset = -leading
         parts = []
         for run in p.iter(W+'r'):
@@ -133,7 +146,7 @@ def apply_changes(p, changes, rels):
             if value[b:]:
                 run.addprevious(piece(run, value[b:]))
             p.remove(run)
-    if read_paragraph(p) != expected or hyperlinks(p, target_map(rels)) != original_links + added:
+    if read_paragraph(p) != expected or hyperlinks(p, target_map(rels)) != (added or original_links):
         raise ValueError('Edited text, italics or links failed verification. No copy created.')
 
 
@@ -165,7 +178,14 @@ def process(raw, scan, selections=None):
             if doc.find(W+'body') is None:
                 raise ValueError('Unsupported Word document structure.')
             paragraphs = doc.find(W+'body').findall(W+'p')
-            inputs = [dict(zip(('text', 'italics'), read_paragraph(p))) for p in paragraphs]
+            inputs = []
+            for p in paragraphs:
+                item = dict(zip(('text', 'italics'), read_paragraph(p)))
+                style = p.find(W+'pPr/'+W+'pStyle')
+                outline = p.find(W+'pPr/'+W+'outlineLvl')
+                item['heading'] = ((style is not None and style.get(W+'val', '').lower().startswith('heading'))
+                                   or (outline is not None and outline.get(W+'val') in tuple('012345678')))
+                inputs.append(item)
             report = scan(inputs)
             refs = report['references']
             if selections is None:

@@ -98,6 +98,8 @@ def scan(paragraphs, fallback=None, doi_titles=None, *, individual=False):
     for index in range(heading + 1, len(paragraphs)):
         value = paragraphs[index]
         if isinstance(value, dict):
+            if not individual and value.get('heading') is True:
+                break
             text_value, supplied_flags = value.get('text'), value.get('italics')
         else:
             text_value, supplied_flags = value, None

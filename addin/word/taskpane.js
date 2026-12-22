@@ -36,6 +36,8 @@ function safeWordContent(xml, singleRun) {
   if (!body || paragraphs.length !== 1 || doc.getElementsByTagName('parsererror').length) return false;
   const runs = paragraphs[0].getElementsByTagNameNS(ns, 'r');
   if (!runs.length || (singleRun && runs.length !== 1)) return false;
+  if (['rPrChange', 'pPrChange', 'vanish', 'webHidden'].some(name =>
+    paragraphs[0].getElementsByTagNameNS(ns, name).length)) return false;
   return Array.from(paragraphs[0].children).every(n => ['r', 'pPr'].includes(n.localName) ||
     (!singleRun && n.localName === 'hyperlink' && Array.from(n.children).every(r => r.localName === 'r'))) &&
     Array.from(runs).every(run => Array.from(run.children).every(n => ['t', 'rPr'].includes(n.localName)));
@@ -71,7 +73,10 @@ async function applyCorrection(proposal) {
       throw new Error('This reference contains protected or complex Word content. Edit it manually.');
     }
     const links = wordLinks(whole.value);
-    if (proposal.url && links.length) throw new Error('Check the existing Word hyperlink before editing the DOI.');
+    const updating = Boolean(proposal.previous_url);
+    if (proposal.url && (updating ? links.length !== 1 || links[0] !== proposal.previous_url : links.length)) {
+      throw new Error('The Word link changed. Check the destination and rescan.');
+    }
     if (proposal.before) {
       if (proposal.before.length > 250 || proposal.before.includes('^')) {
         throw new Error('This selection cannot be searched reliably in Word. Edit it manually.');
@@ -85,13 +90,25 @@ async function applyCorrection(proposal) {
       const target = matches.items[0];
       const fragment = target.getOoxml();
       await context.sync();
-      if (!safeWordContent(fragment.value, proposal.after != null) || wordLinks(fragment.value).length) {
+      const fragmentLinks = wordLinks(fragment.value);
+      if (updating) {
+        const doc = new DOMParser().parseFromString(whole.value, 'application/xml');
+        const link = doc.getElementsByTagNameNS('*', 'hyperlink')[0];
+        if (!safeWordContent(fragment.value, false) || fragmentLinks.length !== 1 ||
+            fragmentLinks[0] !== proposal.previous_url || link.textContent !== proposal.before ||
+            link.children.length !== 1 || link.getElementsByTagNameNS('*', 't').length !== 1) {
+          throw new Error('This DOI link has complex formatting. Check it in Word.');
+        }
+      } else if (!safeWordContent(fragment.value, proposal.after != null) || fragmentLinks.length) {
         throw new Error('The selection includes a link or mixed Word formatting. Apply it manually.');
       }
       const edited = proposal.after == null ? target :
         target.insertText(proposal.after, Word.InsertLocation.replace);
       if (typeof proposal.italic === 'boolean') edited.font.italic = proposal.italic;
-      if (proposal.url) edited.hyperlink = proposal.url;
+      if (proposal.url) {
+        edited.font.italic = false;
+        edited.hyperlink = proposal.url;
+      }
     } else {
       if (!proposal.url) throw new Error('Cannot locate this edit in Word.');
       const prefix = proposal.after.slice(0, -proposal.url.length);
@@ -113,7 +130,7 @@ async function applyWordOperation(ref, op) {
     if (canMarkup && hasMarkup()) await clearReviewMarkup();
     await applyCorrection({paragraph_index: ref.paragraph_index, reference_text: ref.text,
       before: op.edit?.before ?? op.original, after: op.edit?.after ?? op.change.replacement,
-      url: op.change.url, italic: op.change.italic});
+      url: op.change.url, previous_url: op.change.previous_url, italic: op.change.italic});
   } catch (error) {
     statusLine.textContent = error.message;
     statusLine.tabIndex = -1;
@@ -222,7 +239,7 @@ if (!window.Office) {
 
 async function readReferences(context) {
   const collection = context.document.body.paragraphs;
-  collection.load('items/text');
+  collection.load('items/text,items/styleBuiltIn');
   await context.sync();
 
   // Keep the same heading and end markers as the scan endpoint.
@@ -239,6 +256,7 @@ async function readReferences(context) {
   const ranges = [];
   for (let index = heading + 1; index < collection.items.length; index++) {
     const paragraph = collection.items[index];
+    if (/^Heading\s*[1-9]$/i.test(paragraph.styleBuiltIn || '')) break;
     const text = paragraph.text;
     if (/^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b/i.test(text.trim())) break;
     paragraphs.push(text);

@@ -275,9 +275,9 @@ class Plan:
                 self.offer(
                     'ARTICLE_NUMBER_FORMAT',
                     'Use the verified article number',
-                    self.spans['locator'],
+                    (self.spans['locator'][0], self.spans['pages'][0]),
                     ['pages'],
-                    replacement=literal['pages'],
+                    replacement='',
                     source='Crossref article-number + IJVSS',
                 )
         elif literal['locator'] != literal['pages'] and states['pages'] != 'unresolved':
@@ -285,9 +285,9 @@ class Plan:
                 self.offer(
                     'PAGE_RANGE',
                     'Use the printed page range without the label',
-                    self.spans['locator'],
+                    (self.spans['locator'][0], self.spans['pages'][0]),
                     ['pages'],
-                    replacement=literal['pages'],
+                    replacement='',
                 )
 
     def book(self):
@@ -327,6 +327,13 @@ class Plan:
 
     def identifier(self):
         token = find_doi(self.text)
+        if token and token.identifier and self.links:
+            # A printed URL and its Word destination are independent evidence.
+            matches = [link for link in self.links if re.fullmatch(
+                r'https?://(?:dx\.)?doi\.org/' + re.escape(token.identifier), link, re.I)]
+            if len(matches) != 1 or len(self.links) != 1:
+                self.hold('Check the existing Word link against the printed DOI')
+                return
         if self.row['doi_status'] == 'no_doi' and not token:
             candidate = self.row.get('candidate_doi')
             if (
@@ -361,8 +368,12 @@ class Plan:
             return
         url = RULES['doi_prefix'] + token.identifier
         if self.links:
-            if url not in self.links:
-                self.hold('Check the existing Word link against the printed DOI')
+            if self.links[0] != url or self.text[token.start:token.end] != url:
+                self.remove('DOI_HTTPS')
+                self.offer('DOI_HTTPS', 'Update the verified DOI text and Word link to HTTPS',
+                           (token.start, token.end), ['doi'], replacement=url, url=url,
+                           source='Printed DOI, Word destination and Crossref')
+                self.ops[-1]['change']['previous_url'] = self.links[0]
             return
         if self.text[token.start : token.end] != url or self.links == []:
             self.remove('DOI_HTTPS')

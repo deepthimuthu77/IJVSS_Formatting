@@ -42,7 +42,8 @@ def doi_proposal(row, cache_path):
         inserted = '.' + inserted
     return dict(reference_number=number, paragraph_index=row['paragraph_index'],
                 reference_text=text, status='proposed', field='doi', start=start, end=end,
-                before=text[start:end], after=inserted, url=change['url'], source=op['source'],
+                before=text[start:end], after=inserted, url=change['url'],
+                previous_url=change.get('previous_url'), source=op['source'],
                 confidence=op['confidence'], reason=op['reason'],
                 proposed_reference=text[:start]+inserted+text[end:])
 

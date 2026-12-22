@@ -8,6 +8,7 @@ from lxml import etree as xml
 from reflint.addin_api import scan
 from reflint.documents.approval import receipt
 from reflint.documents.document import process
+from reflint.documents.document import HYPERLINK, REL_NS, RID
 from reflint.documents.word_notes import DOC, RELS
 from reflint.formatting.check import W
 from reflint.formatting.templates import render
@@ -64,6 +65,60 @@ def fixture(text):
 
 
 class TemplateTests(TestCase):
+    def test_remove_only_page_label_preserving_final_stop(self):
+        raw = TEXT.replace('12(2), ', 'Vol. 12, No. 2, pp. ')[:-1]
+        row = plan(raw)
+        self.assertEqual(row['plan']['text'], TEXT)
+        self.assertEqual(next(o['original'] for o in edits(row) if o['rule'] == 'PAGE_RANGE'), 'pp. ')
+        corrected, flags = render(raw, [o['change'] for o in edits(row)], [False]*len(raw))
+        self.assertFalse(edits(plan(corrected, flags=flags)))
+        self.assertNotIn('PAGE_RANGE', [o['rule'] for o in edits(plan(TEXT.replace('45-53', 'p. 1234')))])
+
+    def test_update_only_the_verified_hyperlink_and_stop_at_next_heading(self):
+        old = URL.replace('https://doi.org/', 'http://dx.doi.org/')
+        text = TEXT+' '+old
+        with ZipFile(BytesIO(fixture(TEXT+' '))) as z:
+            root = xml.fromstring(z.read(DOC))
+        _, ref, end, other = root.find(W+'body')
+        end.find('.//'+W+'t').text = 'Editorial statement'
+        props = xml.Element(W+'pPr')
+        xml.SubElement(props, W+'pStyle').set(W+'val', 'Heading2')
+        end.insert(0, props)
+        for paragraph in (ref, other):
+            link = xml.SubElement(paragraph, W+'hyperlink')
+            link.set(RID, 'shared')
+            run = xml.SubElement(link, W+'r')
+            xml.SubElement(xml.SubElement(run, W+'rPr'), W+'b')
+            xml.SubElement(run, W+'t').text = old
+        rels = xml.Element('{'+REL_NS+'}Relationships')
+        xml.SubElement(rels, '{'+REL_NS+'}Relationship', Id='shared', Target=old,
+                       Type=HYPERLINK, TargetMode='External')
+        buf = BytesIO()
+        with ZipFile(buf, 'w') as z:
+            z.writestr(DOC, xml.tostring(root))
+            z.writestr(RELS, xml.tostring(rels))
+            z.writestr('[Content_Types].xml', '<Types/>')
+        raw = buf.getvalue()
+        ref, = process(raw, scan)['references']
+        row = plan(text, links=ref['links'])
+        ops = edits(row)
+        for op in ops:
+            op['receipt'] = receipt(text, ref['italics'], ref['links'], op)
+        output = process(raw, scan, [dict(index=1, text=text, items=ops)])
+        updated, = process(output, scan)['references']
+        self.assertEqual(updated['text'], TEXT+' '+URL)
+        self.assertEqual(updated['links'], [URL])
+        self.assertFalse(edits(plan(updated['text'], flags=updated['italics'], links=updated['links'])))
+        with ZipFile(BytesIO(output)) as z:
+            links = list(xml.fromstring(z.read(DOC)).iter(W+'hyperlink'))
+            self.assertIsNotNone(links[0].find('.//'+W+'b'))
+            self.assertEqual(links[1].get(RID), 'shared')
+            self.assertEqual(xml.fromstring(z.read(RELS))[0].get('Target'), old)
+        for target in (old+'-another', 'https://example.org/', old.replace('doi.org', 'doi.org.example')):
+            held = plan(text, links=[target])
+            self.assertFalse(any('url' in op['change'] for op in edits(held)))
+            self.assertTrue(held['glassbox']['verification'])
+
     def test_five_templates_and_repeat_render(self):
         article = TEXT.replace('45-53', 'Art. no. 004512') + ' doi:10.1234/road'
         article_work = dict(WORK, page=None, **{'article-number': '004512'})

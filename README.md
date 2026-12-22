@@ -193,8 +193,9 @@ The HTTPS Word server and hosted configurations do not serve upload routes.
 4. Select individual changes, all proposed edits for one reference, or all
    eligible punctuation in this document. Preview and download a separate
    copy. An approval is tied to scanned text, italics, links, edit and rule
-   version. Rescan after restarting the server. RefLint preserves existing
-   links and refuses overlapping changes or edits inside links. Fields,
+   version. Rescan after restarting the server. A verified HTTP DOI can be
+   upgraded to HTTPS when one whole link matches the printed identifier.
+   RefLint preserves other links and refuses overlapping changes. Fields,
    annotations, tracked edits and mixed styles can require a manual edit.
    Check inherited styles and references inside tables in Word.
 5. The workspace rescans the copy with the same lookup settings. Select

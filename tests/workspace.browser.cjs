@@ -109,7 +109,8 @@ test('Word pane uses the same checks and targets one verified run', async t => {
       }]})
     };
     ref.getRange = () => range;
-    const paragraphs = {load() {}, items: [{text: 'References'}, ref]};
+    const paragraphs = {load() {}, items: [{text: 'References'}, ref,
+      {text: 'Editorial statement', styleBuiltIn: 'Heading2'}, {text: 'Leave this paragraph untouched'}]};
     window.Word = {InsertLocation: {replace: 'replace', end: 'end'},
       run: callback => callback({document: {body: {paragraphs}}, sync: async () => {}})};
   });
@@ -117,6 +118,7 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await page.click('#scan');
   await page.waitForSelector('#current');
   assert.match(await page.innerText('.citation'), /2024,/);
+  assert.equal(await page.locator('#results li').count(), 1);
   await check(page);
   await page.getByText('Apply fix', {exact: true}).click();
   await page.waitForFunction(() => document.querySelector('.citation')?.textContent.includes('2024.'));
