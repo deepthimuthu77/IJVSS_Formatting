@@ -17,7 +17,7 @@ the HTTPS server from the repository root. For example, with `mkcert` installed:
 mkdir -p addin/certs
 mkcert -install
 mkcert -cert-file addin/certs/localhost.pem -key-file addin/certs/localhost-key.pem localhost 127.0.0.1
-PYTHONPATH=src python3 -m reflint.addin_api --cert addin/certs/localhost.pem --key addin/certs/localhost-key.pem
+PYTHONPATH=src .venv/bin/python -m reflint.addin_api --cert addin/certs/localhost.pem --key addin/certs/localhost-key.pem
 ```
 
 Open `https://localhost:8765/health` and confirm the browser trusts the local
@@ -25,6 +25,20 @@ server. The task pane is served from `https://localhost:8765/taskpane.html`.
 Sideload `addin/manifest.xml` in Word, open a manuscript, and select
 **Scan References**. The add-in expects a standalone References heading and one
 reference per paragraph. The task pane is read-only in this version.
+
+For the reference-type fallback, install the ML dependencies in `.venv` and
+use the 10,000-work model generated below at
+`data/corpus_v2/reference_type_logistic.joblib`. The server loads it once at
+startup. Use `--model` for another location and only load a trusted artifact
+with the same scikit-learn version used to train it. The `/health` response
+shows whether the model loaded. A missing or unusable model leaves rule checks
+available, and `--no-ml` explicitly runs a rules-only scan.
+
+When the rules leave the reference type unknown and can locate an author and
+year, the task pane can show an **ML suggestion**. The model must score its
+preferred type at least 0.75.
+Suggestions leave all existing findings intact. Article-number verification,
+DOI lookup, and document edits are separate steps.
 
 The repository is organized into `src/reflint` for application code, `tests` for automated tests, `manuscripts/originals` for source Word files, `outputs` for review copies, and `data` for local training data.
 

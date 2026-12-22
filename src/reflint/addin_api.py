@@ -1,6 +1,7 @@
 """Local HTTPS server for the Word task pane."""
 import argparse
 import json
+import logging
 import ssl
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,12 +10,46 @@ from urllib.parse import urlparse
 
 from .findings import validate_reference
 from .reference_parser import parse_reference
+from .train_logistic import metadata_tokens
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
+DEFAULT_MODEL = ASSETS.parent / 'data/corpus_v2/reference_type_logistic.joblib'
 MAX_BODY = 2_000_000
+MIN_MODEL_SCORE = 0.75
+LOGGER = logging.getLogger(__name__)
 
 
-def scan(paragraphs):
+class ReferenceTypeFallback:
+    def __init__(self, artifact):
+        self.features = artifact['features']
+        self.classifier = artifact['classifier']
+
+    def suggest(self, texts):
+        inputs = [f'{text} {metadata_tokens(text)}' for text in texts]
+        estimates = self.classifier.predict_proba(self.features.transform(inputs))
+        for scores in estimates:
+            best = scores.argmax()
+            score = float(scores[best])
+            if score >= MIN_MODEL_SCORE:
+                yield str(self.classifier.classes_[best]), score
+            else:
+                yield None
+
+
+def load_fallback(model_path):
+    try:
+        import joblib
+
+        fallback = ReferenceTypeFallback(joblib.load(model_path))
+        # Catch incompatible or incomplete artifacts before accepting scans.
+        list(fallback.suggest(['A. Rao. 2024. Example reference, Example Journal, 1, 1-5.']))
+        return fallback
+    except Exception as exc:
+        LOGGER.warning('Reference type model unavailable (%s). Running rule checks.', exc)
+        return None
+
+
+def scan(paragraphs, fallback=None):
     if not isinstance(paragraphs, list) or len(paragraphs) > 5000:
         raise ValueError('Expected an array of document paragraphs (maximum 5000).')
     import re
@@ -33,6 +68,7 @@ def scan(paragraphs):
     if heading is None:
         raise ValueError('No References heading was found. Add a standalone paragraph named References, References:, or References (n).')
     results = []
+    candidates = []
     for index in range(heading + 1, len(paragraphs)):
         value = paragraphs[index]
         if isinstance(value, dict):
@@ -50,15 +86,33 @@ def scan(paragraphs):
         parsed = parse_reference(text, flags)
         findings = [f.to_dict() for f in validate_reference(text, flags)
                     if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
-        results.append({'paragraph_index': index, 'reference_number': len(results) + 1,
-                        'text': text, 'reference_type': parsed['reference_type'],
-                        'findings': findings})
+        reference_type = parsed['reference_type']
+        row = {'paragraph_index': index, 'reference_number': len(results) + 1,
+               'text': text, 'reference_type': reference_type,
+               'reference_type_source': 'rules' if reference_type != 'unknown' else 'unresolved',
+               'findings': findings}
+        fields = parsed['fields']
+        if reference_type == 'unknown' and 'year' in fields and 'authors' in fields:
+            candidates.append(row)
+        results.append(row)
     if not results:
         raise ValueError('No reference paragraphs were found after the heading.')
+    if fallback is not None and candidates:
+        try:
+            suggestions = list(fallback.suggest([row['text'] for row in candidates]))
+            paired = list(zip(candidates, suggestions, strict=True))
+            for row, suggestion in paired:
+                if suggestion is not None:
+                    reference_type, score = suggestion
+                    row.update(reference_type=reference_type, reference_type_source='ml',
+                               reference_type_score=round(score, 3))
+        except Exception:
+            LOGGER.exception('Reference type fallback failed. Returning rule results.')
     return {'references': results, 'summary': {
         'references': len(results),
         'errors': sum(f['severity'] == 'error' for r in results for f in r['findings']),
-        'warnings': sum(f['severity'] == 'warning' for r in results for f in r['findings'])}}
+        'warnings': sum(f['severity'] == 'warning' for r in results for f in r['findings']),
+        'ml_suggestions': sum(r['reference_type_source'] == 'ml' for r in results)}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -84,7 +138,8 @@ class Handler(BaseHTTPRequestHandler):
                   '/style.css': ('style.css', 'text/css; charset=utf-8'),
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
         if route == '/health':
-            return self._json(200, {'status': 'ok'})
+            return self._json(200, {'status': 'ok',
+                                    'ml_fallback_enabled': self.server.reference_type_fallback is not None})
         if route not in assets:
             return self._json(404, {'error': 'Not found'})
         name, mime = assets[route]
@@ -103,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
             if length <= 0 or length > MAX_BODY:
                 return self._json(413, {'error': 'Document payload is empty or too large.'})
             payload = json.loads(self.rfile.read(length))
-            return self._json(200, scan(payload.get('paragraphs')))
+            return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback))
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             return self._json(400, {'error': str(exc)})
 
@@ -122,6 +177,9 @@ def main():
     parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', '8765')))
     parser.add_argument('--host', default=os.environ.get('HOST', '127.0.0.1'))
     parser.add_argument('--no-tls', action='store_true', help='Run plain HTTP behind a managed HTTPS proxy')
+    parser.add_argument('--model', type=Path, default=DEFAULT_MODEL,
+                        help='Trusted 10,000-work reference-type model artifact')
+    parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
     args = parser.parse_args()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     scheme = 'http'
@@ -132,6 +190,7 @@ def main():
         context.load_cert_chain(args.cert, args.key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
         scheme = 'https'
+    server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     print(f'RefLint add-in server: {scheme}://{args.host}:{args.port}', flush=True)
     server.serve_forever()
 

@@ -32,7 +32,9 @@ function render() {
     shown++;
     const item = document.createElement('li');
     const title = document.createElement('strong');
-    title.textContent = `Reference ${ref.reference_number} · ${ref.reference_type}`;
+    const type = ref.reference_type === 'unknown' ? 'type needs review' : ref.reference_type;
+    const suggested = ref.reference_type_source === 'ml' ? ' (ML suggestion)' : '';
+    title.textContent = `Reference ${ref.reference_number} · ${type}${suggested}`;
     const jump = document.createElement('button');
     jump.className = 'jump'; jump.textContent = 'Go to reference';
     jump.addEventListener('click', async () => {
@@ -116,7 +118,10 @@ button.addEventListener('click', async () => {
     summary.innerHTML = `<div class="stat"><strong>${data.summary.references}</strong><span>References</span></div><div class="stat error-card"><strong>${data.summary.errors}</strong><span>Errors</span></div><div class="stat warning-card"><strong>${data.summary.warnings}</strong><span>Warnings</span></div>`;
     lastScan = data;
     render();
-    statusLine.textContent = 'Scan complete.';
+    const suggestions = data.summary.ml_suggestions || 0;
+    statusLine.textContent = suggestions
+      ? `Scan complete. ML suggested ${suggestions} reference type${suggestions === 1 ? '' : 's'} for review.`
+      : 'Scan complete.';
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;
   } finally { button.disabled = false; }
