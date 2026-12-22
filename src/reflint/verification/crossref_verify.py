@@ -45,7 +45,7 @@ def cached_request(connection, key, url, fetch=urlopen, stats=None, refresh=Fals
                                     'Accept': 'application/json'})
     with fetch(request, timeout=12) as response:
         payload = json.load(response)['message']
-    connection.execute('INSERT INTO crossref_cache VALUES (?, ?, ?)',
+    connection.execute('INSERT OR REPLACE INTO crossref_cache VALUES (?, ?, ?)',
                        (key, json.dumps(payload), int(time.time())))
     connection.commit()
     return payload

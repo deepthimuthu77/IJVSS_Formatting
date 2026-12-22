@@ -4,7 +4,7 @@ import sqlite3
 import unittest
 from urllib.error import URLError
 
-from reflint.verification.crossref_verify import verify
+from reflint.verification.crossref_verify import cached_request, verify
 from reflint.parsing.reference_parser import parse_reference
 
 
@@ -17,6 +17,20 @@ class Response(io.BytesIO):
 
 
 class CrossrefTests(unittest.TestCase):
+    def test_refresh_replaces_existing_cache_key(self):
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        responses = iter([{'DOI': '10.1234/test'}, {'DOI': '10.1234/test', 'volume': '2'}])
+
+        def fetch(request, timeout):
+            return Response(json.dumps({'message': next(responses)}).encode())
+
+        args = db, 'doi:10.1234/test', 'https://example.org/test', fetch
+        self.assertNotIn('volume', cached_request(*args))
+        self.assertEqual(cached_request(*args, refresh=True)['volume'], '2')
+        self.assertEqual(cached_request(*args)['volume'], '2')
+        self.assertEqual(db.execute('SELECT count(*) FROM crossref_cache').fetchone()[0], 1)
+
     def test_article_number_and_cache(self):
         text = 'A. Rao. 2024. Road safety, IEEE Access, vol. 16, Art. no. 1234. https://doi.org/10.1234/road.'
         parsed = parse_reference(text, [False]*len(text))
