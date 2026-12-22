@@ -76,6 +76,42 @@ lists exactly what you picked. Approval leaves verification questions open.
   A Word error during writing can leave partial changes. Check the result
   and use Word Undo as needed.
 
+## Check a manuscript and resume a review
+
+- **Match in-text citations locally** checks paragraphs before References in
+  a Word document. Open **Citations** to see missing and ambiguous matches.
+  Word can select the corresponding body paragraph. The browser shows the
+  paragraph number. The citation filter also surfaces possibly uncited entries.
+  Author-year and bracketed-number citations are supported. Numbered citations
+  use explicit labels when present and otherwise assume reference order.
+  No uncited warnings are inferred if no supported citations are found.
+  Pasted lists, footnotes and arbitrary table layouts lack this coverage.
+- **Possible duplicates** also finds similar titles with the same first
+  author and year. Compare the entries before deciding whether separate versions
+  are intentional. RefLint never merges entries.
+- **Verify printed DOIs with Crossref** checks publication notices too.
+  A retraction or expression of concern stays visible in Verification.
+  No reported notice is not proof that a work remains current.
+  Enable title search for missing DOIs to compare up to five candidates.
+  Selecting a preference and adding a reason records evidence only.
+- **Import BibTeX, RIS or CSL JSON** accepts UTF-8 files up to 1 MB and
+  1,000 records on the local server. Use **Review imported references** in
+  the browser for a plain-text review, or load a library alongside a manuscript.
+  Word exposes the importer in **Scan settings**. Compare records by DOI or title
+  in Verification, or copy individual entries. The import does not insert
+  fields into Word. Expand custom BibTeX macros first. Keep the source library
+  for metadata that has no plain-text equivalent.
+- **Session** saves the current document's review file. For restricted Word
+  downloads, save the recovery text privately instead. Scan the same original
+  with the same settings, open Session and load the file or paste its recovery
+  text. RefLint checks the source and proposed edits. Restored edits return
+  as picks. Inspect **Table** and approve again. Reimport any evidence library
+  separately. The file holds decisions, DOI preferences and notes, so it may
+  contain sensitive information. No background manuscript storage is added.
+- The undo and redo arrows keep up to 50 review decisions per scan. In Word
+  they are inside Session. Use native Word Undo and Redo for document changes,
+  then rescan. A saved review file cannot revert an edited manuscript.
+
 ## Word add-in
 
 ```bash
@@ -91,11 +127,13 @@ PYTHONPATH=src .venv/bin/python -m reflint.addin_api \
 ```
 
 Open `https://localhost:8765/health`, then sideload `addin/manifest.xml` in
-Word for the web. Open a manuscript and select **Scan References**. The
+Word for the web. For desktop Word, use Microsoft's
+[Windows sideloading instructions](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)
+with the supplied PNG manifest icon. Open a manuscript and select **Scan references**. The
 document should have a standalone `References` heading and one reference per
 paragraph.
 
-The pane opens the first reference directly. Choose **Browse references**
+The pane opens the first reference directly. Choose **List**
 to search or filter the list, then press Enter on a reference to return to
 its details. The progress bar counts references marked reviewed. The pane
 can apply safe corrections, refresh highlights, clear RefLint markup,
@@ -250,7 +288,7 @@ The HTTPS Word server and hosted configurations do not serve upload routes.
 6. **Export report** saves the references, evidence and selections as JSON.
    After a successful rescan the original's report includes applied edits
    and remaining checks from the latest download. Download each document and report separately
-   before leaving. Closing the page discards the review session. Online
+   before leaving. Closing the page discards unsaved progress. Online
    metadata queries and responses use the existing local SQLite cache.
 
 The first scan is read-only. A download without any selections returns
@@ -314,7 +352,7 @@ processed in the browser. Ordinary hyperlinks are supported.
 Rule-only checks run locally. Online verification sends only extracted
 bibliographic query text to Crossref.
 The original manuscript is not uploaded to those services. Lookups have
-timeouts and a local cache. A failed lookup leaves verification unresolved.
+timeouts and a local cache. Online lookups refresh cached records after 24 hours. A failed lookup leaves verification unresolved.
 The review distinguishes an absent Crossref record, a timeout, a rate
 limit, unreadable metadata and an actual conflict. A missing Crossref
 record alone cannot establish that a DOI is invalid.
