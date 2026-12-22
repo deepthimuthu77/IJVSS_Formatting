@@ -56,6 +56,9 @@ test('scan reads italics only within References and preserves Word paragraph ind
   assert.equal(planned.minor_corrections[0].after, '2024.');
   assert.equal(scope.matchesFilter(planned, 'manual'), true);
   assert.equal(scope.matchesFilter(planned, 'formatting'), false);
+  const previewOnly = {extraction: {glassbox: {needs_action: true, needs_review: false}}};
+  assert.equal(scope.matchesFilter(previewOnly, 'action'), true);
+  assert.equal(scope.matchesFilter(previewOnly, 'manual'), false);
   assert.equal(scope.matchesFilter(planned, 'verification'), true);
   glassbox.operations[1].action = 'review';
   scope.applyDecisions(planned, report);

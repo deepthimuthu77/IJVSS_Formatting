@@ -5,7 +5,7 @@ from .autofix import corrections
 from .check import YEAR
 from .doi import find_doi
 from .findings import Finding, validate_reference, word_italics_findings
-from .reconcile import literal_tail
+from .reconcile import literal_tail, surname_evidence
 from .reference_parser import parse_reference
 from .rules import RULES, title_separator
 
@@ -69,17 +69,30 @@ def confirmed_structure(body, row, work):
         interval = re.fullmatch(r'(\d+)[-\u2013](\d+)', pages)
         return bool(interval and int(interval[1]) < int(interval[2])
                     and pages == work.get('page') and body.rstrip('.').endswith(', ' + pages))
-    if (not work or work.get('type') != 'journal-article' or row['doi_status'] != 'matched'
-            or states['venue'] not in ('matched', 'equivalent')):
+    local = (row['doi_status'] == 'no_doi' and states.get('venue') == 'printed'
+             and states['volume'] == states['pages'] == 'printed'
+             and states.get('source') != 'needs review')
+    verified = (work and work.get('type') == 'journal-article'
+                and row['doi_status'] == 'matched' and states['venue'] in ('matched', 'equivalent'))
+    if not (local or verified):
         return False
     tail = literal_tail(body, fields)
     if not tail or not tail['anchored'] or not fields.get('pages'):
+        return False
+    if local and tail['issue'] and not re.fullmatch(r'\d+(?:[-\u2013]\d+)?', tail['issue']):
         return False
     if any((tail[k] or '') != (fields.get(k) or '') for k in ('volume', 'issue', 'pages')):
         return False
     issue = '(' + tail['issue'] + ')' if tail['issue'] else ''
     suffix = tail['volume'] + issue + ', ' + tail['pages']
     return body.rstrip('.').endswith(', ' + suffix)
+
+
+def printed_author_list(body, fields):
+    year = YEAR.search(body)
+    names = fields.get('authors') or []
+    return (year and len(names) >= 3 and year.group() == fields.get('year')
+            and surname_evidence(body[:year.start()], names))
 
 
 def evidence(row, work):
@@ -160,6 +173,8 @@ def glassbox(text, row, findings, edits, work=None):
         dependencies = DEPENDENCIES.get(rule, ('source',))
         if rule == 'YEAR_PUNCTUATION' and 'before' in message:
             dependencies = ('authors', 'year')
+        if rule == 'REFERENCE_REVIEW' and message == 'Review journal and volume manually':
+            dependencies = ('source', 'venue', 'volume', 'issue', 'pages')
         blocked = disputed.intersection(dependencies)
         blocked.update(k for k in dependencies if states.get(k) in ('partial', 'unresolved'))
         if 'pages' in dependencies and states.get('locator') == 'unresolved':
@@ -174,13 +189,15 @@ def glassbox(text, row, findings, edits, work=None):
         elif (rule == 'VOLUME_ISSUE_FORMAT' and states.get('source_type') == 'patent'
               and re.search(r'\bpatent\s+$', body[:start], re.I)):
             action, reason = 'skip', 'Patent identifier, not a journal issue.'
+        elif (rule == 'TITLE_SEPARATOR' and boundary is not None
+              and text[boundary] == RULES['title_separator']
+              and (not blocked or states['title'] in ('matched', 'equivalent', 'printed'))):
+            action, reason = 'skip', 'Printed title already has the required separator.'
         elif blocked:
             reason = 'Check ' + ', '.join(sorted(blocked))
-        elif rule == 'TITLE_SEPARATOR' and boundary is not None:
-            if text[boundary] == RULES['title_separator']:
-                action, reason = 'skip', 'Confirmed title already has the required separator.'
-            elif boundary == start and states['title'] in ('matched', 'equivalent'):
-                action, replacement = 'preview', RULES['title_separator']
+        elif (rule == 'TITLE_SEPARATOR' and boundary is not None and boundary == start
+              and states['title'] in ('matched', 'equivalent')):
+            action, replacement = 'preview', RULES['title_separator']
         elif rule == 'DOI_HTTPS' and row['doi_status'] == 'matched' and token:
             if token.identifier and not find_doi(text[token.end:]) and not any(
                     f['rule_id'] == 'DOI_TITLE_MISMATCH' for f in findings):
@@ -188,12 +205,19 @@ def glassbox(text, row, findings, edits, work=None):
                 action, replacement = 'preview', RULES['doi_prefix'] + token.identifier
         elif rule == 'REFERENCE_REVIEW' and message in (
                 'Review journal and volume manually', 'Review source type or year'):
-            if not verify and confirmed_structure(body, row, work):
+            year = YEAR.search(body)
+            if (confirmed_structure(body, row, work)
+                    and (message != 'Review source type or year'
+                         or (year and year.group() == fields.get('year') and 'year' not in disputed))):
                 action, reason = 'skip', 'Confirmed source structure. No volume edit needed.'
         elif rule == 'LOCATOR_REVIEW' and states.get('locator') == 'article_number':
             action, reason = 'skip', 'Metadata confirms the printed article number.'
         elif rule.endswith('_ITALICS') or rule in ('VOLUME_ISSUE_FORMAT', 'ARTICLE_NUMBER_FORMAT'):
             action = 'approve'
+        elif (rule == 'AUTHOR_SERIAL_COMMA' and start not in edits
+              and re.fullmatch(r',\s+and\s+', text[start:end], re.I)
+              and printed_author_list(body, fields)):
+            action, replacement = 'preview', text[start + 1:end]
         elif rule in ('YEAR_PUNCTUATION', 'FINAL_STOP', 'VOLUME_SEPARATOR',
                       'AUTHOR_SERIAL_COMMA') and start in edits:
             if rule != 'YEAR_PUNCTUATION' or len(YEAR.findall(body)) == 1:
@@ -209,6 +233,8 @@ def glassbox(text, row, findings, edits, work=None):
         operations.append(op)
     formatting = any(op['action'] in ('approve', 'review') for op in operations)
     omitted = [name for name, state in states.items() if state == 'omitted']
+    preview = any(op['action'] == 'preview' for op in operations)
     return dict(operations=operations, omitted=omitted, evidence=evidence(row, work),
+                needs_action=preview or formatting or bool(verify),
                 verification=verify, formatting_review=formatting,
                 needs_review=formatting or bool(verify))

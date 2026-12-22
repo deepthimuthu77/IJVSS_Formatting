@@ -118,6 +118,20 @@ does not require formatting. A confirmed omitted issue stays omitted even
 when Crossref lists one. Printed discrepancies and missing essential fields
 still need verification. Rules-only scans do not require GROBID.
 
+The `applicability` map distinguishes fields that are present, optional,
+inapplicable, missing and required, or still uncertain. The glassbox
+`evidence` map distinguishes provider gaps from disagreements and equivalent
+values. For example, a printed book with a recognized publisher can be
+recognized without adding a publication city. A spelling variant in a DOI
+title needs a matching year, authors, journal and printed numeric details.
+An ambiguous year or different surname remains a verification concern.
+
+A `linked` formatting warning points to a shared verification task. Its
+original scan finding and field evidence remain available for diagnosis.
+The **Review or preview action** filter includes suggestions awaiting manual
+action, even when no unresolved editorial decision remains. The API exposes
+this broader count through the per-reference `glassbox.needs_action` flag.
+
 ## Local web interface
 
 The web interface will provide the same workflow without Word:

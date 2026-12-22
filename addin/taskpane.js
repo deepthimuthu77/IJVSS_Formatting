@@ -142,6 +142,7 @@ function matchesFilter(ref, category) {
   if (category === 'all') return true;
   const box = ref.extraction?.glassbox;
   if (category === 'manual') return box?.needs_review ?? Boolean(ref.extractionFailed);
+  if (category === 'action') return box?.needs_action ?? Boolean(ref.extractionFailed);
   if (category === 'formatting') return Boolean(box?.formatting_review);
   if (category === 'verification') return Boolean(box?.verification.length);
   if (category.startsWith('field-')) {
@@ -159,7 +160,8 @@ function renderSummary() {
   const filters = [['all', 'All references'], ['error', 'With errors'],
                    ['warning', 'With warnings'], ['clear', 'No findings']];
   if (lastScan.engine) {
-    filters.push(['manual', 'Any human review'], ['formatting', 'Formatting review'],
+    filters.push(['manual', 'Any human review'], ['action', 'Review or preview action'],
+      ['formatting', 'Formatting review'],
       ['verification', 'Verification review']);
     for (const [key, label] of Object.entries(fieldLabels)) {
       const category = 'field-' + key;
@@ -230,7 +232,7 @@ function renderOperations(details, box) {
   for (const op of box.operations) {
     const line = document.createElement('p');
     const change = op.edit ? [op.edit.before, op.edit.after] :
-      op.replacement != null ? [op.original, op.replacement] : [];
+      op.replacement != null ? [op.original, op.replacement || 'remove'] : [];
     line.textContent = [labels[op.action], op.rule, op.reason, change.join(' → ')].filter(Boolean).join(' · ');
     details.append(line);
   }

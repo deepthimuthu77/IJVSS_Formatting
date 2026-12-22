@@ -25,6 +25,32 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_generic_scan_requires_a_literal_year_and_numeric_local_issue(self):
+        text = TEXT.replace('12,', '12(3B),')
+        self.assertTrue(run_check(text, dict(FIELDS, issue='3B'))['glassbox']['needs_review'])
+        split = run_check(TEXT.replace('2024.', '20 24.'))
+        self.assertTrue(split['glassbox']['formatting_review'])
+
+    def test_confirmed_printed_comma_is_independent_of_venue_conflict(self):
+        work = dict(WORK, **{'container-title': ['Journal of Other Research']})
+        row = run_check(CITED, work=work)
+        self.assertIn('Check publication venue', row['glassbox']['verification'])
+        self.assertEqual(actions(row)['TITLE_SEPARATOR'], 'skip')
+        self.assertTrue(row['glassbox']['needs_review'])
+        changed = run_check(CITED.replace('safety,', 'safety.'), work=work)
+        self.assertEqual(actions(changed)['TITLE_SEPARATOR'], 'review')
+
+    def test_author_comma_preview_requires_complete_printed_names(self):
+        text = TEXT.replace('A. Rao.', 'A. Rao, B. Sen, and C. Das.')
+        fields = dict(FIELDS, authors=['Rao', 'Sen', 'Das'])
+        row = run_check(text, fields)
+        self.assertFalse(row['glassbox']['needs_review'])
+        self.assertTrue(row['glassbox']['needs_action'])
+        self.assertEqual(actions(row)['AUTHOR_SERIAL_COMMA'], 'preview')
+        corrected = text.replace(', and', ' and')
+        self.assertNotIn('AUTHOR_SERIAL_COMMA', actions(run_check(corrected, fields)))
+        self.assertTrue(run_check(text)['glassbox']['needs_review'])
+
     def test_linked_checks_preserve_the_source_hold(self):
         fields = dict(FIELDS, volume=None, pages=None, venue=None)
         row = run_check('A. Rao. 2024. Road safety, Some Publisher.', fields)
