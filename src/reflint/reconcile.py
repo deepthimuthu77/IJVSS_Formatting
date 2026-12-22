@@ -60,16 +60,37 @@ def folded(value):
                    if not unicodedata.combining(c))
 
 
+JOURNAL_NAMES = {
+    'International Journal of Vehicle Structures and Systems': (
+        'Int J Vehicle Structures & Systems', 'Int J Veh Struct Syst'),
+    'Journal of Sol-Gel Science and Technology': ('J Solgel Sci & Tech',),
+    'IEEE Transactions on Vehicular Technology': ('IEEE Trans Veh Tech', 'IEEE Trans Vehicular Tech'),
+    'IEEE Transactions on Industrial Electronics': ('IEEE Trans Ind Electron',),
+    'Journal of Global Optimization': ('J Global Optim',),
+    'Journal of Manufacturing Processes': ('J Manuf Processes', 'J Manuf Process'),
+    'Materials & Design': ('Mat Design',),
+    'International Journal of Crashworthiness': ('Int J Crashworthiness',),
+    'Applied Thermal Engineering': ('Applied Thermal Engg',),
+    'Energy Conversion and Management': ('Energy Convers Manag',),
+    'Mechanical Systems and Signal Processing': ('Mech Syst Signal Process',),
+}
+
+
 def journal_alias(printed, published):
     """Compare whole tokens, retaining series letters and subject qualifiers."""
     aliases = {'j': 'journal', 'engg': 'engineering', 'int': 'international',
                'sci': 'science', 'tech': 'technology', 'mat': 'materials',
                'trans': 'transactions', 'res': 'research', 'adv': 'advanced',
-               'mfg': 'manufacturing', 'veh': 'vehicle'}
+               'mfg': 'manufacturing', 'veh': 'vehicle', 'manuf': 'manufacturing',
+               'appl': 'applied', 'mech': 'mechanical', 'struct': 'structures',
+               'mater': 'materials', 'syst': 'systems', 'math': 'mathematics'}
 
     def tokens(value):
         return re.findall(r'\w+', html.unescape(value or '').lower().replace('&', ' and '))
 
+    for name, forms in JOURNAL_NAMES.items():
+        if key(published) == key(name) and key(printed) in {key(form) for form in forms}:
+            return True
     left, right = tokens(printed), tokens(published)
     if right[:1] == ['the'] and left[:1] != ['the']:
         right = right[1:]

@@ -18,6 +18,16 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_complete_journal_names(self):
+        fields = dict(FIELDS, venue='J. Global Optim.')
+        text = CITED.replace('IEEE Access', fields['venue'])
+        work = dict(WORK, **{'container-title': ['Journal of Global Optimization']})
+        result = reconcile(text, fields, work)
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(text, result['fields'], work)['review'])
+        other = dict(work, **{'container-title': ['Journal of Global Optimization B']})
+        self.assertTrue(reconcile(text, fields, other)['review'])
+
     def test_fragmented_range_needs_corroboration(self):
         text = CITED.replace('45-53', '4 5-53')
         raw = dict(FIELDS, pages='4-5')
