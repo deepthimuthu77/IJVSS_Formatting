@@ -14,9 +14,12 @@ from .findings import Finding, validate_reference, word_italics_findings
 from .crossref_verify import clean_doi
 from .reference_parser import parse_reference
 from .train_logistic import metadata_tokens
+from .proposals import propose
+from .autofix import corrections
+from .rules import title_separator
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
-DEFAULT_MODEL = ASSETS.parent / 'data/corpus_v2/reference_type_logistic.joblib'
+DEFAULT_MODEL = ASSETS.parent / 'data/reference_type_logistic.joblib'
 DEFAULT_DOI_CACHE = ASSETS.parent / 'data/crossref_cache.sqlite3'
 MAX_BODY = 2_000_000
 MIN_MODEL_SCORE = 0.75
@@ -121,6 +124,21 @@ def scan(paragraphs, fallback=None, doi_titles=None):
                'text': text, 'reference_type': reference_type,
                'reference_type_source': 'rules' if reference_type != 'unknown' else 'unresolved',
                'findings': findings}
+        minor = []
+        for position, replacement in corrections(text, flags, title_separator()).items():
+            lo, hi = position, position + 1
+            while lo > 0 and not text[lo - 1].isspace():
+                lo -= 1
+            while hi < len(text) and not text[hi].isspace():
+                hi += 1
+            before = text[lo:hi]
+            if len(before) > 230 or text.count(before) != 1:
+                continue
+            minor.append({'before': before,
+                          'after': text[lo:position] + replacement + text[position + 1:hi],
+                          'reference_text': text, 'paragraph_index': index,
+                          'reference_number': len(results) + 1})
+        row['minor_corrections'] = minor[:1]
         fields = parsed['fields']
         if locator := fields.get('locator'):
             findings.append(Finding('LOCATOR_REVIEW', 'warning', locator['start'], locator['end'],
@@ -187,15 +205,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
-        if urlparse(self.path).path != '/scan':
+        route = urlparse(self.path).path
+        if route not in ('/scan', '/proposals'):
             return self._json(404, {'error': 'Not found'})
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if length <= 0 or length > MAX_BODY:
                 return self._json(413, {'error': 'Document payload is empty or too large.'})
             payload = json.loads(self.rfile.read(length))
-            return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
-                                        self.server.doi_titles))
+            if route == '/scan':
+                return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
+                                            self.server.doi_titles))
+            return self._json(200, {'proposals': propose(payload.get('references'), self.server.doi_cache)})
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             return self._json(400, {'error': str(exc)})
 
@@ -232,6 +253,7 @@ def main():
         scheme = 'https'
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     server.doi_titles = load_doi_titles(args.doi_cache)
+    server.doi_cache = args.doi_cache
     print(f'RefLint add-in server: {scheme}://{args.host}:{args.port}', flush=True)
     server.serve_forever()
 

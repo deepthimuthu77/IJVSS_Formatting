@@ -11,6 +11,7 @@
   --radius: 4px;
 }
 * { box-sizing: border-box; }
+input, select, textarea, button { font-family: "Segoe UI", system-ui, sans-serif; }
 body { margin: 0; }
 main { padding: 16px; max-width: 580px; margin: auto; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: space-between; }
@@ -57,3 +58,10 @@ details > p { margin-top: 8px; white-space: pre-wrap; }
 details[open] + .citation-preview { display: none; }
 .jump { margin-top: 5px; }
 .finding { padding: 5px 8px; background: #f5f5f5; border-left: 3px solid var(--finding-color); border-radius: 2px; }
+#corrections { margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--border); }
+#corrections h2 { margin-bottom: 6px; }
+#lookup-status { margin: 7px 0; color: var(--muted); }
+.proposal { background: var(--surface); border: 1px solid var(--border); padding: 9px; margin-top: 7px; overflow-wrap: anywhere; }
+.proposal p { margin: 5px 0; }
+.proposal .before { text-decoration: line-through; color: var(--muted); }
+.proposal .after { color: #10633b; font-weight: 600; }

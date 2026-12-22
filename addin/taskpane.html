@@ -7,6 +7,7 @@
 <script defer src="/taskpane.js"></script></head>
 <body><main><header><h1>Reference review</h1><button id="scan" class="primary" disabled>Scan references</button></header>
 <p id="status" role="status"></p>
+<label><input id="auto-minor" type="checkbox" checked> Automatically fix safe punctuation errors during scan</label>
 <section id="review-tools" hidden>
 <div class="toolbar" role="group" aria-label="Filter references" id="summary"></div>
 <p id="queue-count" aria-live="polite"></p>
@@ -19,6 +20,12 @@
   </div>
   <p class="markup-help">Clear removes highlights tracked by RefLint. Older untracked highlights must be reviewed and removed in Word.</p>
   <ul class="legend" aria-label="Highlight colors"><li class="mismatch">DOI mismatch</li><li class="formatting">Formatting</li><li class="review">Needs review</li></ul>
+</section>
+<section id="corrections" hidden><h2>DOI corrections</h2>
+  <p class="markup-help">Verified DOI suggestions appear here for your approval.</p>
+  <button id="lookup-dois" disabled>Find and verify DOIs</button>
+  <p id="lookup-status" role="status"></p>
+  <div id="proposal-list"></div>
 </section>
 <ol id="results"></ol>
 </main></body></html>

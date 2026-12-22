@@ -5,6 +5,10 @@ const results = document.getElementById('results');
 const applyButton = document.getElementById('apply');
 const clearButton = document.getElementById('clear-markup');
 const markupTools = document.getElementById('markup-tools');
+const corrections = document.getElementById('corrections');
+const lookupButton = document.getElementById('lookup-dois');
+const lookupStatus = document.getElementById('lookup-status');
+const proposalList = document.getElementById('proposal-list');
 let lastScan = null;
 let filter = 'all';
 let activeReference = null;
@@ -32,7 +36,93 @@ function updateActions() {
   markupTools.hidden = !canMarkup || (!marked && !hasFindings);
   applyButton.disabled = working || !canMarkup || marked || !hasFindings;
   clearButton.disabled = working || !marked;
+  applyButton.textContent = marked ? 'Refresh highlights' : 'Apply markup';
+  applyButton.disabled = working || !canMarkup || !hasFindings;
+  applyButton.title = working ? 'An operation is in progress' : !canMarkup ? 'Word markup tools are unavailable' : !hasFindings ? 'Scan references to find issues' : '';
+  corrections.hidden = !lastScan;
+  lookupButton.disabled = working || !lastScan;
 }
+
+async function applyCorrection(proposal) {
+  await Word.run(async context => {
+    const paragraphs = context.document.body.paragraphs;
+    paragraphs.load('items/text');
+    await context.sync();
+    const paragraph = paragraphs.items[proposal.paragraph_index];
+    if (!paragraph || paragraph.text.trim() !== proposal.reference_text) {
+      throw new Error('This reference changed. Scan again before applying the correction.');
+    }
+    if (proposal.before) {
+      const matches = paragraph.getRange().search(proposal.before, {matchCase: true, matchWildcards: false});
+      matches.load('items/text');
+      await context.sync();
+      if (matches.items.length !== 1 || matches.items[0].text !== proposal.before) {
+        throw new Error('Word could not locate the DOI uniquely. Review this correction manually.');
+      }
+      matches.items[0].insertText(proposal.after, Word.InsertLocation.replace);
+    } else {
+      paragraph.getRange().insertText(proposal.after, Word.InsertLocation.end);
+    }
+    await context.sync();
+  });
+}
+
+function renderProposals(items) {
+  proposalList.replaceChildren();
+  const offered = items.filter(item => item.status === 'proposed');
+  const unresolved = items.filter(item => item.status === 'unresolved');
+  lookupStatus.textContent = `${offered.length} verified DOI corrections · ${unresolved.length} unresolved`;
+  for (const proposal of items.filter(item => item.status !== 'already_correct')) {
+    const card = document.createElement('div');
+    card.className = 'proposal';
+    const heading = document.createElement('strong');
+    heading.textContent = `Reference ${proposal.reference_number} · ${proposal.status === 'proposed' ? 'Verified by Crossref' : 'Needs review'}`;
+    const reason = document.createElement('p');
+    reason.textContent = proposal.reason;
+    card.append(heading, reason);
+    if (proposal.status === 'proposed') {
+      const before = document.createElement('p'); before.className = 'before';
+      before.textContent = proposal.before || 'Missing DOI';
+      const after = document.createElement('p'); after.className = 'after'; after.textContent = proposal.after;
+      const apply = document.createElement('button'); apply.textContent = 'Apply DOI correction';
+      apply.addEventListener('click', async () => {
+        if (working) return;
+        working = true; updateActions();
+        let applied = false;
+        try {
+          await applyCorrection(proposal);
+          lookupStatus.textContent = `Applied DOI correction to reference ${proposal.reference_number}. Verifying…`;
+          card.remove();
+          lastScan = null; updateActions();
+          applied = true;
+        } catch (error) { lookupStatus.textContent = error.message; }
+        finally {
+          working = false;
+          updateActions();
+          if (applied) button.click();
+        }
+      });
+      card.append(before, after, apply);
+    }
+    proposalList.append(card);
+  }
+}
+
+lookupButton.addEventListener('click', async () => {
+  if (!lastScan || working) return;
+  working = true; updateActions();
+  lookupStatus.textContent = `Checking DOI metadata for ${lastScan.references.length} references…`;
+  try {
+    const response = await fetch(`${window.REFLINT_API_BASE || ''}/proposals`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({references: lastScan.references}), signal: AbortSignal.timeout(180000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `DOI lookup failed (${response.status}).`);
+    renderProposals(data.proposals);
+  } catch (error) { lookupStatus.textContent = error.message; }
+  finally { working = false; updateActions(); }
+});
 
 function matchesFilter(ref, category) {
   if (category === 'all') return true;
@@ -205,12 +295,17 @@ async function readReferences(context) {
 button.addEventListener('click', async () => {
   working = true;
   lastScan = null;
+  proposalList.replaceChildren();
+  lookupStatus.textContent = '';
   activeReference = null;
   updateActions();
   renderSummary();
   results.replaceChildren();
   statusLine.textContent = 'Finding the References section…';
   try {
+    let corrected = 0;
+    let data;
+    for (let pass = 0; pass < 10; pass++) {
     const paragraphs = await Word.run(readReferences);
     const count = paragraphs.filter(p => typeof p === 'object').length;
     statusLine.textContent = `Checking ${count} reference paragraphs; this may take a moment…`;
@@ -218,8 +313,17 @@ button.addEventListener('click', async () => {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
     });
-    const data = await response.json();
+    data = await response.json();
     if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
+    const edits = data.references.flatMap(ref => ref.minor_corrections || []);
+    if (!document.getElementById('auto-minor').checked || !edits.length || pass === 9) break;
+    if (hasMarkup()) await clearReviewMarkup();
+    for (const edit of edits) {
+      statusLine.textContent = `Applying safe punctuation correction ${corrected + 1}…`;
+      await applyCorrection(edit);
+      corrected++;
+    }
+    }
     lastScan = data;
     filter = data.summary.errors ? 'error' : data.summary.warnings ? 'warning' : 'all';
     button.textContent = 'Rescan references';
@@ -229,6 +333,7 @@ button.addEventListener('click', async () => {
     statusLine.textContent = suggestions
       ? `Scan complete. ML suggested ${suggestions} reference type${suggestions === 1 ? '' : 's'} for review.`
       : 'Scan complete.';
+    if (corrected) statusLine.textContent += ` Applied and rescanned ${corrected} punctuation corrections.`;
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;
   } finally {
@@ -243,6 +348,7 @@ applyButton.addEventListener('click', async () => {
   updateActions();
   statusLine.textContent = 'Applying markup to the scanned references…';
   try {
+    if (hasMarkup()) await clearReviewMarkup();
     const result = await applyReviewMarkup(lastScan.references);
     render();
     statusLine.textContent = [
