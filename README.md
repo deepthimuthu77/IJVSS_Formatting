@@ -8,6 +8,8 @@ Both interfaces use the same Python validation engine. To get started
 without Word, [launch the local workspace](#local-web-interface) and choose
 **Try an example**. The local server processes uploads in memory.
 
+See the [editor workflow and feature gaps](docs/product-review.md) for web and Word coverage, limitations and priorities.
+
 ## What it checks
 
 - Journal/article, conference, book, chapter, thesis and technical-report types.
