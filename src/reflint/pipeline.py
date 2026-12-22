@@ -1,9 +1,11 @@
 """Optional local extraction with an independent lookup of the printed DOI."""
 import sqlite3
+import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from http.client import HTTPException
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
 from .crossref_verify import API, cached_request
@@ -15,7 +17,20 @@ from .reconcile import reconcile
 def lookup(doi, cache):
     try:
         with closing(sqlite3.connect(cache, timeout=15)) as db:
-            return cached_request(db, 'doi:' + doi.casefold(), API + '/' + quote(doi, safe='/'))
+            key = 'doi:' + doi.casefold()
+            url = API + '/' + quote(doi, safe='/')
+            try:
+                return cached_request(db, key, url)
+            except HTTPError as exc:
+                if exc.code not in (502, 503, 504) or (exc.headers or {}).get('Retry-After'):
+                    raise
+            except URLError as exc:
+                if not isinstance(exc.reason, (TimeoutError, ConnectionResetError)):
+                    raise
+            except (TimeoutError, ConnectionResetError):
+                pass
+            time.sleep(0.5)
+            return cached_request(db, key, url)
     except (sqlite3.Error, OSError, HTTPException, ValueError, KeyError):
         return None
 

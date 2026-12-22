@@ -18,6 +18,22 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    @patch('reflint.pipeline.time.sleep')
+    @patch('reflint.pipeline.cached_request')
+    def test_retry_only_transient_lookup(self, request, sleep):
+        from urllib.error import HTTPError
+        from reflint.pipeline import lookup
+
+        request.side_effect = [TimeoutError(), WORK]
+        self.assertEqual(lookup(DOI, ':memory:'), WORK)
+        sleep.assert_called_once()
+        request.side_effect = HTTPError('url', 404, 'missing', {}, None)
+        self.assertIsNone(lookup(DOI, ':memory:'))
+        self.assertEqual(request.call_count, 3)
+        request.side_effect = TimeoutError()
+        self.assertIsNone(lookup(DOI, ':memory:'))
+        self.assertEqual(request.call_count, 5)
+
     def test_proceedings_with_explicit_page_range(self):
         text = 'A. Rao. 2024. Road safety, Proc. Safety Conference, Paris, France, 45-53.'
         fields = dict(FIELDS, venue='Proc. Safety Conference', volume=None, issue=None)
