@@ -18,6 +18,15 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_proceedings_with_explicit_page_range(self):
+        text = 'A. Rao. 2024. Road safety, Proc. Safety Conference, Paris, France, 45-53.'
+        fields = dict(FIELDS, venue='Proc. Safety Conference', volume=None, issue=None)
+        result = reconcile(text, fields)
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(text, result['fields'])['review'])
+        self.assertTrue(reconcile(text, dict(fields, pages='46-53'))['review'])
+        self.assertTrue(reconcile(text.replace('45-53', '45'), dict(fields, pages='45'))['review'])
+
     def test_print_and_online_year(self):
         work = dict(WORK, published={'date-parts': [[2023]]},
                     **{'published-print': {'date-parts': [[2024]]}})

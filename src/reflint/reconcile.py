@@ -97,6 +97,23 @@ def journal_evidence(body, fields, work):
     return True
 
 
+def proceedings_range(body, fields):
+    venue = fields.get('venue') or ''
+    title = fields.get('title') or ''
+    pages = fields.get('pages') or ''
+    if (fields.get('volume') or fields.get('issue') or ',' in title
+            or not re.match(r'Proc(?:eedings\b|\.)', venue, re.I)
+            or not re.search(r'\b(?:conf|conference|symp|symposium|congress|meeting|workshop)\b', venue, re.I)):
+        return False
+    span = re.fullmatch(r'(\d+)[-\u2013](\d+)', pages)
+    if not span or int(span[1]) >= int(span[2]):
+        return False
+    pattern = (re.escape(fields.get('year') or '') + r'\.\s+' + re.escape(title)
+               + r',\s+' + re.escape(venue) + r'\.?(?:,\s+[^\W\d_][^\d,;]*){0,2},\s+'
+               + span[1] + r'[-\u2013]' + span[2] + r'\.?$')
+    return len(YEAR.findall(body)) == 1 and bool(re.search(pattern, body))
+
+
 def reconcile(text, extracted, work=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
@@ -208,7 +225,7 @@ def reconcile(text, extracted, work=None):
                     fields[field] = value
                 elif key(value) != key(fields.get(field)):
                     reasons.append('Check ' + field)
-        else:
+        elif not proceedings_range(body, fields):
             reasons.append('Check publication type or locator')
     if fields.get('pages') and fields['pages'].strip().isdigit():
         reasons.append('Check page versus article number')
