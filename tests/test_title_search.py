@@ -37,3 +37,7 @@ class TitleSearchTests(unittest.TestCase):
             result = review([TEXT], 'deep', None, True, True)[0]
             self.assertTrue(result['review'])
             self.assertNotIn('candidate_doi', result)
+            if result['search_status'] == 'candidate':
+                self.assertEqual(result['unverified_doi'], WORK['DOI'])
+            else:
+                self.assertNotIn('unverified_doi', result)

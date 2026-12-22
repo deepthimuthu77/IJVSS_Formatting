@@ -99,3 +99,6 @@ def assess(text, row, candidates):
         row['candidate_doi'] = matches[0]['DOI']
         row['review'] = [r for r in row['review'] if r not in (
             'Unconfirmed author boundary', 'Check publication type or locator')]
+    else:
+        # Keep suggestions separate from corroborated candidates and printed fields.
+        row['unverified_doi'] = matches[0]['DOI']

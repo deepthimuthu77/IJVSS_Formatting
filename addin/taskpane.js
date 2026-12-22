@@ -185,6 +185,15 @@ function fieldValue(value) {
   return String(value || 'Not extracted');
 }
 
+function searchLabel(extraction) {
+  if (extraction.search_status === 'candidate' && extraction.unverified_doi) {
+    return 'Unverified DOI suggestion · ' + extraction.unverified_doi +
+      ' · Check publication details before use.';
+  }
+  return 'Crossref title search · ' + extraction.search_status +
+    (extraction.candidate_doi ? ' · Candidate DOI ' + extraction.candidate_doi : '');
+}
+
 function renderFieldChecks(details, checks, category) {
   for (const entry of checks || []) {
     if (category.startsWith('field-') && category !== 'field-' + entry.field) continue;
@@ -242,11 +251,9 @@ function render() {
       extracted.textContent = [lastScan.engine, fields.authors.join(', '), fields.title, fields.venue,
         fields.year, fields.volume, fields.issue, fields.pages, doiLabel].filter(Boolean).join(' · ');
       details.append(extracted);
-      const {search_status, candidate_doi} = ref.extraction;
-      if (search_status) {
+      if (ref.extraction.search_status) {
         const search = document.createElement('p');
-        search.textContent = 'Crossref title search · ' + search_status +
-          (candidate_doi ? ' · Candidate DOI ' + candidate_doi : '');
+        search.textContent = searchLabel(ref.extraction);
         details.append(search);
       }
     }

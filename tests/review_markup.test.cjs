@@ -57,6 +57,9 @@ test('scan reads italics only within References and preserves Word paragraph ind
   assert.equal(details.children[0].children[0].textContent, 'Issue');
   assert.match(details.children[0].children[1], /Not extracted/);
   assert.match(details.children[0].children[2], /Crossref.*3/);
+  assert.match(scope.searchLabel({search_status: 'candidate', unverified_doi: '10.1234/x'}),
+               /Unverified DOI suggestion.*10\.1234\/x/);
+  assert.doesNotMatch(scope.searchLabel({search_status: 'ambiguous'}), /suggestion/);
 });
 
 test('the pane switches engines between scans and keeps Crossref opt-in', async () => {
