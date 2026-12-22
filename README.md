@@ -146,3 +146,60 @@ PYTHONPATH=src .venv/bin/python -m reflint.train_logistic \
 The training command prints accuracy, macro F1, class names, and a confusion
 matrix. The model is a fallback for uncertain reference-type detection; the
 deterministic IJVSS rules remain the source of formatting decisions.
+
+### Build a larger reference corpus
+
+The collector samples public Crossref records and checks that each record has
+the fields needed for its citation template. It saves distinct works and
+source URLs, then renders citation text, italic spans and controlled errors.
+Validation and test works are separate from training works. Resuming with the
+same output folder reuses the works already collected.
+
+```bash
+PYTHONPATH=src python3 -m reflint.collect_corpus
+PYTHONPATH=src .venv/bin/python -m reflint.train_logistic \
+  --corpus data/corpus_v1/citations.jsonl \
+  --model data/corpus_v1/reference_type_logistic.joblib
+```
+
+`data/corpus_v1/audit.json` reports the quotas, actual counts and splits.
+The generated corpus measures performance on rendered citations. Evaluate
+the model on separately labeled manuscript references before using it in Word.
+
+For the 10,000-work release, the collector reuses eligible pilot works and
+excludes matches to the original manuscripts. The audit records the caps for
+publisher families and venues. The collection checkpoint is stored separately
+from the final selected works so the corpus can be regenerated with new quotas.
+
+```bash
+PYTHONPATH=src python3 -m reflint.collect_corpus --balanced --scale 10 \
+  --pages-per-source 180 --output data/corpus_v2 \
+  --seed-works data/corpus_v1/works.jsonl --exclude-manuscripts manuscripts/originals \
+  --target article=1721 --target conference=450 --target book=1579 \
+  --target chapter=2450 --target thesis=800
+
+PYTHONPATH=src .venv/bin/python -m reflint.train_logistic --corpus \
+  data/corpus_v2/citations.jsonl --model data/corpus_v2/reference_type_logistic.joblib \
+  --metrics data/corpus_v2/metrics.json
+
+PYTHONPATH=src .venv/bin/python -m reflint.evaluate_manuscripts manuscripts/originals \
+  --cache data/crossref_cache.sqlite3 --model data/corpus_v1/reference_type_logistic.joblib \
+  --model data/corpus_v2/reference_type_logistic.joblib \
+  --output data/corpus_v2/manuscript_evaluation.json
+```
+
+The manuscript report includes predictions for all references. Scores use
+citations whose supplied DOI and title match the cached work and whose type
+is supported by bibliographic evidence. It reports each distinct work once
+and also shows the results across all scored citation occurrences.
+
+### Published IJVSS pilot
+
+Install the optional PDF reader with `.venv/bin/pip install pypdf`. The
+`reflint.ijvss_corpus` module provides `mirrors`, `label`, `prepare`,
+and `compare` stages. The first two collect reference lists from public
+copies and match supplied DOIs and titles with Crossref. Prepare the split with
+`--corpus data/corpus_v1 --corpus data/corpus_v2`, then train on
+`data/corpus_ijvss/training.jsonl` using `reflint.train_logistic --corpus`.
+Pass the model paths to `compare` with one `--model` per model. The
+pilot measures reference type classification from PDF text.
