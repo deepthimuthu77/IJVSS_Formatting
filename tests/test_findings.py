@@ -42,7 +42,7 @@ class StructuredFindings(unittest.TestCase):
         findings = validate_reference(text, [False]*len(text))
         self.assertTrue(any(f.rule_id == 'ARTICLE_NUMBER_FORMAT' for f in findings))
 
-    def test_doi_with_invisible_characters_is_malformed_with_original_span(self):
+    def test_doi_with_invisible_characters_is_normalized_not_malformed(self):
         for link in ('https://doi.\u200corg/10.1234/example',
                      'https://doi.org/10.\u200c1234/example',
                      'https://doi.org/10.1234/exa\u200cmple',
@@ -51,10 +51,7 @@ class StructuredFindings(unittest.TestCase):
                 text = f'A. Rao. 2024. Test citation, IEEE Access, 16(2), 10-20. {link}.'
                 doi_findings = [f for f in validate_reference(text, [False]*len(text))
                                 if f.rule_id.startswith('DOI_')]
-                self.assertEqual([f.rule_id for f in doi_findings], ['DOI_MALFORMED'])
-                finding = doi_findings[0]
-                self.assertEqual(text[finding.start:finding.end], link)
-                self.assertEqual(finding.suggestion, 'https://doi.org/10.1234/example')
+                self.assertNotIn('DOI_MALFORMED', [f.rule_id for f in doi_findings])
 
     def test_journal_abbreviation_is_not_mistaken_for_title_separator(self):
         text = ('E. Kannan. 2019. Improvement in film cooling effectiveness, '

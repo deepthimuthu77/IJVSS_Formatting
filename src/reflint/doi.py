@@ -30,8 +30,11 @@ def find_doi(text):
         end = positions[match.start('doi') + len(identifier) - 1] + 1
         while end < len(text) and text[end] in INVISIBLE:
             end += 1
+        # Zero-width characters are copy/paste artefacts, not a malformed DOI.
+        # Matching on the cleaned view gives us the canonical identifier while
+        # retaining the original offsets for Word markup.
         return DoiText(identifier, start, end, positions[match.start('doi')],
-                       match['prefix'] or '', any(char in text[start:end] for char in INVISIBLE))
+                       match['prefix'] or '', False)
     resolver = RESOLVER.search(normalized)
     if resolver:
         start, end = positions[resolver.start()], positions[resolver.end() - 1] + 1
