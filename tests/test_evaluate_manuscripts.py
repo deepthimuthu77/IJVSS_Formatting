@@ -1,6 +1,6 @@
 import unittest
 
-from reflint.evaluate_manuscripts import evidence
+from reflint.research.evaluate_manuscripts import evidence
 
 
 class ManuscriptEvidenceTests(unittest.TestCase):

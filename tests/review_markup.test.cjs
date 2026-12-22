@@ -32,7 +32,8 @@ test('scan reads italics only within References and preserves Word paragraph ind
       return elements.get(id);
     }}
   });
-  vm.runInContext(readFileSync('addin/taskpane.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/word/taskpane.js', 'utf8'), scope);
   const payload = await scope.readReferences(context);
   assert.deepEqual(formattingReads, [3, 5]);
   assert.equal(syncs, 2);
@@ -105,7 +106,8 @@ test('the pane switches engines between scans and keeps Crossref opt-in', async 
       return {ok: true, json: async () => ({results: [{review: ['Check names']}]})};
     }
   });
-  vm.runInContext(readFileSync('addin/taskpane.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/word/taskpane.js', 'utf8'), scope);
   const select = elements.get('engine');
   select.options = [{textContent: 'Selected model'}];
   select.selectedIndex = 0;
@@ -157,7 +159,7 @@ test('review markup has one owner, preserves editor annotations and clears track
       saveAsync: (_, callback) => callback({status: 'succeeded'})
     }}}}
   });
-  vm.runInContext(readFileSync('addin/review.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/word/review.js', 'utf8'), scope);
   const finding = (rule, text) => ({
     rule_id: rule, start: body.text.indexOf(text), end: body.text.indexOf(text) + text.length,
     severity: 'error', message: rule
@@ -188,7 +190,7 @@ test('review markup has one owner, preserves editor annotations and clears track
 
 test('markup anchors missing punctuation and explains findings that cannot be located', () => {
   const scope = vm.createContext({});
-  vm.runInContext(readFileSync('addin/review.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/word/review.js', 'utf8'), scope);
   const text = 'Alpha Beta Beta';
   const missing = {start: 5, end: 5, severity: 'error'};
   const ambiguous = {start: 6, end: 10, severity: 'error'};

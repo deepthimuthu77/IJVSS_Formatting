@@ -3,12 +3,12 @@ import re
 
 from .autofix import corrections
 from .check import YEAR
-from .doi import find_doi
+from ..parsing.doi import find_doi
 from .findings import Finding, validate_reference, word_italics_findings
-from .general_parser import parse
-from .reconcile import literal_tail, surname_evidence
-from .reference_parser import parse_reference
-from .rules import RULES, title_separator
+from ..parsing.general_parser import parse
+from ..verification.reconcile import literal_tail, surname_evidence
+from ..parsing.reference_parser import parse_reference
+from ..rules import RULES, title_separator
 
 
 def inspect_text(text, observed=None, doi_titles=None, *, reader=None):

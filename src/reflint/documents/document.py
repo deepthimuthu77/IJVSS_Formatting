@@ -6,8 +6,8 @@ from zlib import error as CompressionError
 
 from lxml import etree as xml
 
-from .check import W, read_paragraph
-from .pipeline import review
+from ..formatting.check import W, read_paragraph
+from ..pipeline import review
 from .word_notes import DOC
 
 MAX_FILE = 20 * 1024 * 1024

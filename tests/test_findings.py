@@ -1,6 +1,6 @@
 import unittest
 
-from reflint.findings import validate_reference
+from reflint.formatting.findings import validate_reference
 from reflint.rules import RULES, title_separator
 
 

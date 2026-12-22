@@ -6,7 +6,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from .findings import validate_reference
+from ..formatting.findings import validate_reference
 
 
 def triage(row):

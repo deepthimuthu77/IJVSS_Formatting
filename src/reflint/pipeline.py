@@ -9,14 +9,14 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
-from .crossref_verify import API, cached_request
-from .doi import find_doi
-from .general_parser import parse
-from .grobid import PORTS, extract
-from .operations import glassbox, inspect_text
-from .reconcile import key, reconcile
-from .review_fields import review_fields
-from .title_search import assess, query_title, search
+from .verification.crossref_verify import API, cached_request
+from .parsing.doi import find_doi
+from .parsing.general_parser import parse
+from .parsing.grobid import PORTS, extract
+from .formatting.operations import glassbox, inspect_text
+from .verification.reconcile import key, reconcile
+from .verification.review_fields import review_fields
+from .verification.title_search import assess, query_title, search
 
 
 def lookup(doi, cache):

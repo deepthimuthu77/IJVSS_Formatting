@@ -6,7 +6,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .doi import find_doi
+from ..parsing.doi import find_doi
 
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 YEAR = re.compile(r'\b(?:19|20)\d{2}\b')

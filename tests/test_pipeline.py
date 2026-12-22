@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
 
-from reflint.grobid import parse_tei
+from reflint.parsing.grobid import parse_tei
 from reflint.pipeline import review
-from reflint.proposals import doi_proposal
-from reflint.reconcile import reconcile
+from reflint.verification.proposals import doi_proposal
+from reflint.verification.reconcile import reconcile
 
 
 TEXT = 'A. Rao. 2024. Road safety, IEEE Access, 12(2), 45-53.'
@@ -36,7 +36,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(b['doi_status'], 'matched')
 
     def test_uncertain_identity_preserves_title_boundary_warning(self):
-        from reflint.review_fields import review_fields
+        from reflint.verification.review_fields import review_fields
         raw = dict(FIELDS, title='Road safety, IEEE Access', venue=None)
         work = dict(WORK, issued={'date-parts': [[2023]]})
         result = reconcile(CITED, raw, work)
@@ -62,7 +62,7 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(review([CITED], 'deep', None, True)[0]['review_fields'])
 
     def test_field_review_includes_unparsed_issue(self):
-        from reflint.review_fields import review_fields
+        from reflint.verification.review_fields import review_fields
         row = dict(fields=dict(FIELDS, issue=None), doi_status='uncertain',
                    review=['Insufficient matching title, author and year evidence'])
         checks = review_fields(CITED.replace('12(2)', '12 (2)'), row, dict(WORK, issue=None))

@@ -5,8 +5,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 
 from .crossref_verify import verify
-from .doi import find_doi
-from .reference_parser import parse_reference
+from ..parsing.doi import find_doi
+from ..parsing.reference_parser import parse_reference
 
 DOI_PATTERN = re.compile(r'^https://doi\.org/10\.\d{4,9}/\S+$', re.I)
 

@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .findings import validate_reference
+from ..formatting.findings import validate_reference
 
 
 def main():

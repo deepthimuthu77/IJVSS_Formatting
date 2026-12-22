@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from reflint.general_parser import parse
+from reflint.parsing.general_parser import parse
 from reflint.pipeline import review
 
 

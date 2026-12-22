@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from .check import CONFERENCE, YEAR, entries, journal_span
+from ..formatting.check import CONFERENCE, YEAR, entries, journal_span
 from .doi import find_doi
 
 

@@ -11,9 +11,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-from .check import entries
-from .doi import INVISIBLE
-from .reference_parser import parse_reference
+from ..formatting.check import entries
+from ..parsing.doi import INVISIBLE
+from ..parsing.reference_parser import parse_reference
 
 API = 'https://api.crossref.org/works'
 

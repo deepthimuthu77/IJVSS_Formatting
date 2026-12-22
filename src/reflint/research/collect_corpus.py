@@ -12,8 +12,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from .crossref_verify import API, normal, work_year
-from .check import JOURNAL_ABBREVIATIONS
+from ..verification.crossref_verify import API, normal, work_year
+from ..formatting.check import JOURNAL_ABBREVIATIONS
 from .evaluate_manuscripts import MDPI_PAGINATION_POLICY, mdpi_number_confirmed
 
 

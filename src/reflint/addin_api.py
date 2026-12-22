@@ -10,10 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .operations import inspect_text
-from .crossref_verify import clean_doi
-from .train_logistic import metadata_tokens
-from .proposals import propose
+from .formatting.operations import inspect_text
+from .verification.crossref_verify import clean_doi
+from .research.train_logistic import metadata_tokens
+from .verification.proposals import propose
 from .pipeline import review
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
@@ -184,15 +184,16 @@ class Handler(BaseHTTPRequestHandler):
         route = urlparse(self.path).path
         assets = {'/': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/taskpane.html': ('taskpane.html', 'text/html; charset=utf-8'),
-                  '/taskpane.js': ('taskpane.js', 'text/javascript; charset=utf-8'),
-                  '/workspace.js': ('workspace.js', 'text/javascript; charset=utf-8'),
-                  '/review.js': ('review.js', 'text/javascript; charset=utf-8'),
+                  '/word/taskpane.js': ('word/taskpane.js', 'text/javascript; charset=utf-8'),
+                  '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
+                  '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
+                  '/word/review.js': ('word/review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
-                  '/style.css': ('style.css', 'text/css; charset=utf-8'),
+                  '/shared/style.css': ('shared/style.css', 'text/css; charset=utf-8'),
                   '/icon.svg': ('icon.svg', 'image/svg+xml')}
         if self.web:
-            assets['/'] = ('web.html', 'text/html; charset=utf-8')
-            assets['/web.js'] = ('web.js', 'text/javascript; charset=utf-8')
+            assets['/'] = ('web/web.html', 'text/html; charset=utf-8')
+            assets['/web/web.js'] = ('web/web.js', 'text/javascript; charset=utf-8')
         if route == '/health':
             return self._json(200, {'status': 'ok',
                                     'ml_fallback_enabled': self.server.reference_type_fallback is not None,
@@ -249,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {'error': str(exc)})
 
     def document(self, route):
-        from .document import MAX_FILE, process
+        from .documents.document import MAX_FILE, process
 
         def inspect(paragraphs):
             return scan(paragraphs, self.server.reference_type_fallback, self.server.doi_titles)

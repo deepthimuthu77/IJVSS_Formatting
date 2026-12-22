@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from zipfile import ZipFile
-from reflint.check import check, entries, W
+from reflint.formatting.check import check, entries, W
 
 
 def scan(before='A. Rao. 2024. Road safety, ', after=', 16(2), 10-20.', italic=True, rule='either'):

@@ -1,8 +1,8 @@
 """Create a separate Word review copy without changing reference text."""
-from .autofix import fix
-from .findings import RULES, validate_reference
+from .formatting.autofix import fix
+from .formatting.findings import RULES, validate_reference
 from .rules import title_separator
-from .word_notes import Notes, clean, explain, save
+from .documents.word_notes import Notes, clean, explain, save
 import re
 import sys
 import sqlite3
@@ -10,9 +10,9 @@ from tempfile import TemporaryDirectory
 from shutil import copyfileobj
 from xml.dom import minidom
 from itertools import groupby
-from .check import W, entries, check, Path, argparse, zipfile
-from .reference_parser import parse_reference
-from .crossref_verify import verify as crossref_verify
+from .formatting.check import W, entries, check, Path, argparse, zipfile
+from .parsing.reference_parser import parse_reference
+from .verification.crossref_verify import verify as crossref_verify
 
 NS = W[1:-1]
 

@@ -8,9 +8,9 @@ from pathlib import Path
 import re
 import sqlite3
 
-from .check import entries
-from .crossref_verify import clean_doi, normal, normalize_reference_text, work_year
-from .reference_parser import parse_reference
+from ..formatting.check import entries
+from ..verification.crossref_verify import clean_doi, normal, normalize_reference_text, work_year
+from ..parsing.reference_parser import parse_reference
 from .train_logistic import metadata_tokens
 
 

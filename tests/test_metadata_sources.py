@@ -1,6 +1,6 @@
 import unittest
 
-from reflint.metadata_sources import consensus
+from reflint.verification.metadata_sources import consensus
 
 
 class MetadataConsensusTests(unittest.TestCase):

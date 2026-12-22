@@ -6,8 +6,8 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from .reference_parser import parse_reference
-from .resolver import Resolver
+from ..parsing.reference_parser import parse_reference
+from ..verification.resolver import Resolver
 
 
 def main():

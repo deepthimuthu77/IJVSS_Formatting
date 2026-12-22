@@ -5,8 +5,8 @@ import json
 import re
 from pathlib import Path
 
-from .check import entries
-from .reference_parser import parse_reference
+from ..formatting.check import entries
+from ..parsing.reference_parser import parse_reference
 
 
 def normalized(text):

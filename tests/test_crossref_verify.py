@@ -4,8 +4,8 @@ import sqlite3
 import unittest
 from urllib.error import URLError
 
-from reflint.crossref_verify import verify
-from reflint.reference_parser import parse_reference
+from reflint.verification.crossref_verify import verify
+from reflint.parsing.reference_parser import parse_reference
 
 
 class Response(io.BytesIO):

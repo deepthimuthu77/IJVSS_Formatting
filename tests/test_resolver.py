@@ -1,7 +1,7 @@
 import sqlite3
 import unittest
-from reflint.reference_parser import parse_reference
-from reflint.resolver import Resolver
+from reflint.parsing.reference_parser import parse_reference
+from reflint.verification.resolver import Resolver
 
 
 class ResolverTests(unittest.TestCase):

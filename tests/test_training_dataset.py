@@ -4,8 +4,8 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from reflint.check import W
-from reflint.training_dataset import build, group_id
+from reflint.formatting.check import W
+from reflint.research.training_dataset import build, group_id
 
 
 class DatasetTests(unittest.TestCase):

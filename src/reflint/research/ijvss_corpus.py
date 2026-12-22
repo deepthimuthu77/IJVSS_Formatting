@@ -10,7 +10,7 @@ import time
 from urllib.request import Request, urlopen
 
 from .collect_corpus import fetch_page, json_rows
-from .crossref_verify import normal
+from ..verification.crossref_verify import normal
 from .evaluate_manuscripts import DOI_PATTERN, clean_doi, evidence, metrics
 from .train_logistic import metadata_tokens
 

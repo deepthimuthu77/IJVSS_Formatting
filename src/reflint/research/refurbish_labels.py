@@ -4,7 +4,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from .check import JOURNALS, JOURNAL_ABBREVIATIONS
+from ..formatting.check import JOURNALS, JOURNAL_ABBREVIATIONS
 
 DOI = re.compile(r'(?:https?://doi\.org/|https?://dx\.doi\.org/|doi\s*:\s*)?(10\.\d{4,9}/[^\s]+)', re.I)
 

@@ -9,10 +9,10 @@ from zipfile import ZipFile
 from lxml import etree as xml
 
 from reflint.addin_api import Handler, scan
-from reflint.check import W, read_paragraph
-from reflint.document import process
+from reflint.formatting.check import W, read_paragraph
+from reflint.documents.document import process
 from reflint.pipeline import review
-from reflint.word_notes import DOC
+from reflint.documents.word_notes import DOC
 
 TEXT = "A. Rao. 2024, Road safety, IEEE Access, 15, 12–23"
 

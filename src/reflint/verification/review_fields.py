@@ -2,8 +2,8 @@
 import html
 import re
 
-from .check import YEAR
-from .doi import find_doi
+from ..formatting.check import YEAR
+from ..parsing.doi import find_doi
 from .reconcile import key, venue_matches
 
 

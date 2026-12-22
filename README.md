@@ -181,9 +181,17 @@ the original Word file. For pasted references the download is plain text.
 ## Repository layout
 
 ```text
-addin/                 Word task pane and manifest
-src/reflint/           Shared parser, rules, API and correction engine
-tests/                 Python and Word-markup tests
+addin/                 Word manifest and host configuration
+  shared/              Review workspace, API client and styles
+  word/                Office document access and markup
+  web/                 Local upload and download workflow
+src/reflint/           Entry points, pipeline and versioned IJVSS policy
+  parsing/             Printed spans, identifiers and GROBID adapters
+  verification/        Provider queries, evidence and reconciliation
+  formatting/          IJVSS checks and correction plans
+  documents/           Word document processing and annotations
+  research/            Corpus, training and evaluation tools
+tests/                 Engine, API, Word and browser regression suites
 data/ijvss_bibliography_samples.jsonl
 data/reference_type_logistic.joblib
 ```

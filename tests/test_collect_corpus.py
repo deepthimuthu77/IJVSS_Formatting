@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from reflint.collect_corpus import accept, examples, export, render
+from reflint.research.collect_corpus import accept, examples, export, render
 
 
 class CorpusTests(unittest.TestCase):

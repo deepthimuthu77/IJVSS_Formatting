@@ -3,9 +3,9 @@ from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 import re
 from .check import check, journal_span
-from .crossref_verify import normal
-from .doi import find_doi
-from .rules import RULES, title_separator
+from ..verification.crossref_verify import normal
+from ..parsing.doi import find_doi
+from ..rules import RULES, title_separator
 
 
 @dataclass(frozen=True)

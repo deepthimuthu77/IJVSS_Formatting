@@ -3,8 +3,8 @@ import argparse
 import json
 from pathlib import Path
 
-from .autofix import corrections
-from .check import check
+from ..formatting.autofix import corrections
+from ..formatting.check import check
 from .review_dataset import save_records
 
 

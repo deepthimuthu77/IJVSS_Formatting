@@ -4,9 +4,9 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
-from .check import YEAR
+from ..formatting.check import YEAR
 from .crossref_verify import work_year
-from .doi import find_doi
+from ..parsing.doi import find_doi
 
 
 def key(value):
