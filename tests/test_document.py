@@ -17,6 +17,12 @@ from reflint.documents.word_notes import DOC
 TEXT = "A. Rao. 2024, Road safety, IEEE Access, 15, 12–23"
 
 
+class CitationPrivacy(TestCase):
+    def test_body_returned_only_when_requested(self):
+        self.assertNotIn('body', process(document(), scan))
+        self.assertEqual(process(document(), scan, citations=True)['body'], ['Intro'])
+
+
 def document(protected=False):
     doc = xml.Element(W+'document', nsmap={'w': W[1:-1]})
     body = xml.SubElement(doc, W+'body')

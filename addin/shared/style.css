@@ -439,3 +439,7 @@ dialog::backdrop { background: #13193462; }
 .candidate-grid section:has(:checked) { background: var(--wash); border-color: var(--brand); }
 .candidate-grid label { color: var(--brand); font-size: .89rem; }
 .candidate-panel input[type=text] { width: 100%; border: 1px solid var(--line); padding: 9px; border-radius: 9px; }
+#citation-report { margin-bottom: 10px; padding: 5px 14px; }
+#citation-report .finding { margin-block: 6px; }
+#citation-report .link { margin-inline: 6px; }
+.attention .citation { display: block; color: var(--ink); }

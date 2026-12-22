@@ -179,6 +179,8 @@ function renderTable(rows) {
       decisions.append(detail);
     }
     for (const notice of ref.extraction?.publication?.notices || []) decisions.append(element('small', notice.label, 'attention'));
+    if (ref.citationIssue) decisions.append(element('small', ref.citationIssue, 'attention'));
+    if (ref.similar) decisions.append(element('small', 'Similar · Ref. ' + ref.similar.next, 'attention'));
     if (ref.repeat) decisions.append(element('small', ref.repeat.reason + ' · Ref. ' + ref.repeat.next, 'attention'));
     const approved = editable(ref).length - ops.length;
     if (approved) decisions.append(element('small', approved + ' approved', 'ok'));
@@ -186,7 +188,7 @@ function renderTable(rows) {
       decisions.append(element('small', ref.protected ? 'Protected' : 'Incomplete', 'attention'));
     } else if (pending || box?.operations.some(op => op.action === 'review' || (op.action === 'approve' && !op.change))) {
       decisions.append(element('small', pending ? 'Verify · ' + pending : 'Manual check', 'attention'));
-    } else if (!ops.length && !approved && !ref.repeat) decisions.append(element('small', 'Clear', 'ok'));
+    } else if (!ops.length && !approved && !ref.repeat && !ref.similar && !ref.citationIssue) decisions.append(element('small', 'Clear', 'ok'));
     tr.append(col, name, before, after, decisions);
     body.append(tr);
   }
@@ -271,7 +273,7 @@ function focusReference(ref) {
 
 function nextPending(ref) {
   const i = visible.indexOf(ref);
-  return visible.slice(i + 1).find(item => !item.done && (item.repeat || available(item).length ||
+  return visible.slice(i + 1).find(item => !item.done && (item.repeat || item.similar || item.citationIssue || available(item).length ||
     item.extraction?.glassbox?.verification.length || item.extraction?.glassbox?.operations.some(op => op.action === 'review')));
 }
 

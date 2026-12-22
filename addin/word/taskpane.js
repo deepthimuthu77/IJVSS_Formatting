@@ -28,6 +28,7 @@ function updateActions() {
   if (working) statusLine.classList.remove('success');
   document.getElementById('auto-minor').disabled = working;
   document.getElementById('review-tools').inert = working;
+  document.getElementById('check-body').disabled = working;
   button.disabled = working;
   engine.disabled = online.disabled = searchTitles.disabled = working;
   const marked = canMarkup && hasMarkup();
@@ -388,6 +389,20 @@ if (!window.Office) {
 
 }
 
+async function locateCitation(issue) {
+  try {
+    await Word.run(async context => {
+      const paragraphs = context.document.body.paragraphs;
+      paragraphs.load('items/text');
+      await context.sync();
+      const item = paragraphs.items[issue.paragraph];
+      if (!item || item.text !== lastScan.body?.[issue.paragraph]) throw new Error();
+      item.select();
+      await context.sync();
+    });
+  } catch { feedback('Word could not locate this citation. Rescan the document.'); }
+}
+
 async function readReferences(context) {
   const collection = context.document.body.paragraphs;
   collection.load('items/text,items/styleBuiltIn');
@@ -403,6 +418,7 @@ async function readReferences(context) {
 
   // Blank entries preserve the original Word paragraph indexes for Go to reference and markup.
   const paragraphs = Array(heading).fill('');
+  if (document.getElementById('check-body').checked) paragraphs.body = collection.items.slice(0, heading).map(p => p.text);
   paragraphs.push(collection.items[heading].text);
   const ranges = [];
   for (let index = heading + 1; index < collection.items.length; index++) {
@@ -524,6 +540,7 @@ async function scanWord(resume) {
     for (let pass = 0; pass < 10; pass++) {
       const paragraphs = await Word.run(readReferences);
       data = await scanParagraphs(paragraphs);
+      data.body = paragraphs.body;
       if (engine.value) {
         try { await extractReferences(data, paragraphs); }
         catch (error) {

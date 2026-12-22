@@ -78,7 +78,10 @@ function flagRepeats(refs) {
 function matchesFilter(ref, category) {
   if (category === 'notices') return Boolean(ref.extraction?.publication?.notices.length);
   if (category === 'candidates') return Boolean(ref.extraction?.candidates?.length);
-  if (category === 'repeats') return Boolean(ref.repeat);
+  if (category === 'citations') return Boolean(ref.citationIssue);
+  if (category === 'repeats') return Boolean(ref.repeat || ref.similar);
+  if ((ref.citationIssue || ref.similar) && ['manual', 'verification', 'action'].includes(category)) return true;
+  if ((ref.citationIssue || ref.similar) && category === 'clear') return false;
   if (ref.repeat && ['manual', 'verification', 'action'].includes(category)) return true;
   if (ref.repeat && category === 'clear') return false;
   if (category === 'done') return Boolean(ref.done);
@@ -206,4 +209,6 @@ async function extractReferences(data, paragraphs = [], controller = null) {
     });
   }
   flagRepeats(data.references);
+  documentChecks(data, data.body);
+  if (isBrowser) delete data.body;
 }

@@ -418,3 +418,37 @@ test('DOI comparison keeps editor notes separate from corrections', async t => {
   assert.ok(await page.getByLabel('10.1234/b').isChecked());
   await page.getByLabel('Leave unresolved').check();
 });
+
+test('Word matches body citations locally and compares similar titles', async t => {
+  const page = await open(t, 348);
+  await page.addInitScript(() => {
+    window.Office = {HostType: {Word: 'Word'}, context: {document: {}}, onReady: cb => Promise.resolve(cb({host: 'Word'}))};
+    const items = ['Private body. Rao (2024) and (Lee, 2021; Hall, 2020) [2–3, 8].', 'References',
+      'A. Rao. 2024. Vehicle stability under winter driving conditions, Traffic, 15, 12–23.',
+      'A. Rao. 2024. Vehicle stability under winter driving condition, Traffic, 15, 12–23.',
+      'A. Lee. 2021. Urban mobility, Traffic, 4, 11–12.',
+      'A. Wu. 2019. Road safety, Traffic, 5, 15–16.'].map((text,i) => ({
+      text, select() { window.jump = i; }, getRange: () => ({getTextRanges: () =>
+        ({load() {}, items: [{text, font: {italic: false}}]})})
+    }));
+    window.Word = {run: cb => cb({document: {body: {paragraphs: {items, load() {}}}}, sync: async () => {}})};
+  });
+  const leaks = [];
+  page.on('request', req => { if (req.postData()?.includes('Private body')) leaks.push(req.url()); });
+  await page.goto(url + '/taskpane.html');
+  await page.click('#settings summary');
+  await page.check('#check-body');
+  await page.click('#scan');
+  await page.click('#citation-report summary');
+  const report = await page.innerText('#citation-report');
+  assert.match(report, /3 of 6 matched/);
+  assert.match(report, /1 possibly uncited/);
+  assert.match(report, /Ambiguous citation/);
+  assert.match(report, /Hall/);
+  await page.getByText('Locate citation').first().click();
+  await page.waitForFunction(() => window.jump === 0);
+  await page.click('#table-view');
+  await page.selectOption('#narrow', 'repeats');
+  assert.equal(await page.locator('#edit-rows tr').count(), 2);
+  assert.deepEqual(leaks, []);
+});

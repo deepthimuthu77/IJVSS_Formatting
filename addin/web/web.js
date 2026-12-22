@@ -10,6 +10,7 @@ const scanSettings = byId('setup');
 
 function switchMode(paste) {
   pasteMode = paste;
+  byId('check-body').disabled = paste;
   byId('upload').hidden = paste;
   byId('paste').hidden = !paste;
   byId('files-tab').setAttribute('aria-pressed', String(!paste));
@@ -153,7 +154,8 @@ async function readInput(file, signal, pasted = textInput.value) {
   if (!file && /^references\s*[:.]?$/i.test(lines[0])) lines.shift();
   const response = await fetch(file ? '/document' : '/scan', {
     method: 'POST', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
-    headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json'},
+    headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json',
+      ...(file && byId('check-body').checked ? {'Check-Citations': 'yes'} : {})},
     body: file || JSON.stringify({paragraphs: ['References', ...lines]})
   });
   const data = await readReply(response);
@@ -231,9 +233,10 @@ function stem(data) {
 
 byId('report').onclick = () => {
   const data = {document: lastScan.name, engine: lastScan.engine, online: online.checked,
-    latestExport: lastScan.exportReport,
+    latestExport: lastScan.exportReport, citations: lastScan.citationReport,
     searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
       number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
+      citations: ref.citations, citationIssue: ref.citationIssue, similar: ref.similar,
       preference: ref.preference, rationale: ref.rationale, protected: ref.protected, repeat: ref.repeat, extraction: ref.extraction
     }))};
   save(new Blob([JSON.stringify(data, (k, v) => k === 'receipt' ? undefined : v, 2)],

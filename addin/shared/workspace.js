@@ -57,7 +57,8 @@ function resetView() {
     ['error', 'Errors'], ['warning', 'Warnings'], ['clear', 'No findings']];
   if (lastScan.references.some(r => matchesFilter(r, 'notices'))) options.push(['notices', 'Publication notices']);
   if (lastScan.references.some(r => matchesFilter(r, 'candidates'))) options.push(['candidates', 'DOI candidates']);
-  const repeated = lastScan.references.filter(r => r.repeat).length;
+  if (lastScan.references.some(r => r.citationIssue)) options.push(['citations', 'Citation checks']);
+  const repeated = lastScan.references.filter(r => r.repeat || r.similar).length;
   if (repeated) options.push(['repeats', 'Possible duplicates (' + repeated + ')']);
   if (isBrowser) options.push(['selected', 'Selected changes']);
   for (const [key, label] of Object.entries(fieldLabels)) {
@@ -73,6 +74,7 @@ function renderSummary() {
   document.body.classList.toggle('reviewing', Boolean(lastScan));
   summary.replaceChildren();
   if (!lastScan) return;
+  showCitationReport();
   const reviewed = lastScan.references.filter(ref => ref.done).length;
   byId('reviewed-meter').max = lastScan.references.length;
   byId('reviewed-meter').value = reviewed;
@@ -152,7 +154,7 @@ function render() {
     const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
     const label = ref.done ? 'Reviewed' : ref.protected ? 'Read only' :
       ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
-      ref.repeat ? 'Possible duplicate' : box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
+      ref.citationIssue ? 'Check citation' : ref.repeat || ref.similar ? 'Possible duplicate' : box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
     meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : label === 'Changes' ? 'actionable' : 'attention'));
     select.append(meta, element('span', title, 'ref-title'));
     li.append(select);
@@ -468,14 +470,25 @@ function renderDetail(ref, index) {
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
   const verify = element('section', null, 'lane');
-  const verifyHeading = element('h3', 'Verification · ' + (box.verification.length + Number(Boolean(ref.repeat))));
+  const verifyHeading = element('h3', 'Verification · ' + (box.verification.length + Number(Boolean(ref.repeat || ref.similar)) + Number(Boolean(ref.citationIssue))));
   verifyHeading.id = 'verification-heading';
   verifyHeading.tabIndex = -1;
   verify.append(verifyHeading);
-  if (ref.repeat) {
-    const {reason, count, next} = ref.repeat;
-    const warning = element('p', reason + ' in ' + count +
-      ' references. Check for a duplicate or a copied identifier. ', 'attention');
+  if (ref.citationIssue) verify.append(element('p', ref.citationIssue, 'attention'));
+  if (ref.citations?.length) {
+    const list = element('details');
+    list.append(element('summary', 'Cited ' + ref.citations.length + ' times'));
+    for (const hit of ref.citations) {
+      const label = hit.label + ' · Paragraph ' + (hit.paragraph + 1);
+      list.append(isBrowser ? element('p', label) : control(label, () => locateCitation(hit), 'link'));
+    }
+    verify.append(list);
+  }
+  if (ref.repeat || ref.similar) {
+    const {reason, count, next} = ref.repeat || ref.similar;
+    const warning = element('p', ref.similar ? 'Similar title, first author and year. Compare editions or versions. ' :
+      reason + ' in ' + count + ' references. Check for a duplicate or a copied identifier. ', 'attention');
+    if (ref.similar) warning.append(element('span', ref.similar.title, 'citation'));
     warning.append(control('Compare with reference ' + next, () => {
       if (!visible.some(r => r.reference_number === next)) {
         resetView();

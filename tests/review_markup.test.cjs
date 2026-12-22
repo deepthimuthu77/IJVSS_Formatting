@@ -33,6 +33,7 @@ test('scan reads italics only within References and preserves Word paragraph ind
     }}
   });
   vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/shared/citations.js', 'utf8'), scope);
   vm.runInContext(readFileSync('addin/word/taskpane.js', 'utf8'), scope);
   const payload = await scope.readReferences(context);
   assert.deepEqual(formattingReads, [3, 5]);
@@ -110,6 +111,7 @@ test('the pane switches engines between scans and keeps Crossref opt-in', async 
     }
   });
   vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/shared/citations.js', 'utf8'), scope);
   vm.runInContext(readFileSync('addin/word/taskpane.js', 'utf8'), scope);
   const select = elements.get('engine');
   select.options = [{textContent: 'Selected model'}];

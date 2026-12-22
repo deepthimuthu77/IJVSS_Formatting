@@ -12,6 +12,7 @@
 <script defer src="/shared/client.js"></script>
 <script defer src="/shared/workspace.js"></script>
 <script defer src="/shared/approvals.js"></script>
+<script defer src="/shared/citations.js"></script>
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/word/taskpane.js"></script>
 </head>
@@ -31,6 +32,7 @@
   <option value="deep">RefLint + GROBID deep learning</option>
 </select>
 <p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
+<label><input id="check-body" type="checkbox" autocomplete="off">Match in-text citations locally (Word documents)</label>
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
 <label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also search by title for missing DOIs</label>
 <p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
@@ -66,6 +68,7 @@
     </div>
     <div id="summary" role="group" aria-label="Filter references"></div>
   </div>
+  <details class="panel controls" id="citation-report" hidden></details>
   <div id="review-feedback" class="row" role="status" hidden></div>
   <div class="split">
     <section id="queue" class="queue panel" aria-label="Reference list">

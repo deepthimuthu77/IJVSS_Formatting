@@ -212,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
+                  '/shared/citations.js': ('shared/citations.js', 'text/javascript; charset=utf-8'),
                   '/shared/interaction.js': ('shared/interaction.js', 'text/javascript; charset=utf-8'),
                   '/word/review.js': ('word/review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
@@ -308,7 +309,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length - size <= MAX_FILE or not 0 <= size <= MAX_BODY:
                 raise ValueError('Document or selection is too large.')
             if route == '/document':
-                return self._json(200, process(self.rfile.read(length), inspect, web=True))
+                return self._json(200, process(self.rfile.read(length), inspect, web=True,
+                                               citations=self.headers.get('Check-Citations') == 'yes'))
             selections = json.loads(self.rfile.read(size))
             if not isinstance(selections, list):
                 raise ValueError('Choose changes before exporting.')

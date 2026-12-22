@@ -178,7 +178,7 @@ def validate_package(src):
         raise ValueError('Choose a macro-free Word document.')
 
 
-def process(raw, scan, selections=None, *, web=False):
+def process(raw, scan, selections=None, *, web=False, citations=False):
     """Verify each selected plan against its source or replay a local operation."""
     if not raw or len(raw) > MAX_FILE:
         raise ValueError('Choose a non-empty .docx file up to 20 MB.')
@@ -212,6 +212,11 @@ def process(raw, scan, selections=None, *, web=False):
             report = scan(inputs)
             refs = report['references']
             if selections is None:
+                if citations and refs:
+                    end = refs[0]['paragraph_index']
+                    while end and not inputs[end - 1]['text']:
+                        end -= 1
+                    report['body'] = [p['text'] for p in inputs[:max(0, end - 1)]]
                 for ref in refs:
                     idx = ref['paragraph_index']
                     ref['italics'] = inputs[idx]['italics']
