@@ -18,6 +18,14 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_print_and_online_year(self):
+        work = dict(WORK, published={'date-parts': [[2023]]},
+                    **{'published-print': {'date-parts': [[2024]]}})
+        result = reconcile(CITED, FIELDS, work)
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(CITED, result['fields'], work)['review'])
+        self.assertTrue(reconcile(CITED.replace('2024', '2022'), FIELDS, work)['review'])
+
     def test_markup_only_title_difference(self):
         work = dict(WORK, title=['Road <i>safety</i>'])
         result = reconcile(CITED, FIELDS, work)

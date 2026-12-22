@@ -141,6 +141,12 @@ def reconcile(text, extracted, work=None):
         equivalent_names = (bool(authors) and list(map(folded, authors)) == list(map(folded, printed_names))
                             and author_prefix(body, printed_names) and journal_evidence(body, fields, work))
         author_match = author_match or equivalent_names
+        if (present and author_match and year and len(YEAR.findall(body)) == 1
+                and str(pub_year) != year.group() and journal_evidence(body, fields, work)):
+            for source in ('published-print', 'published-online'):
+                if str(work_year({source: work.get(source) or {}})) == year.group():
+                    pub_year = year.group()
+                    break
         year_match = pub_year and str(pub_year) in YEAR.findall(body)
         if (work.get('DOI') or '').casefold() != doi.casefold():
             status = 'conflict'
