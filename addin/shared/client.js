@@ -45,7 +45,8 @@ function matchesFilter(ref, category) {
     return Boolean(ref.extraction?.review_fields?.some(entry => entry.field === category.slice(6)));
   }
   if (category === 'extraction') return Boolean(ref.extraction?.review.length);
-  if (category === 'clear') return !ref.extractionFailed && !box?.needs_action && ref.findings.length === 0;
+  if (category === 'clear') return !ref.extractionFailed && !box?.needs_action &&
+    !box?.operations.some(op => op.change) && ref.findings.length === 0;
   return ref.findings.some(f => f.severity === category);
 }
 
@@ -62,7 +63,7 @@ function searchLabel(extraction) {
     return 'Unverified DOI suggestion · ' + extraction.unverified_doi +
       ' · Check publication details before use.';
   }
-  return 'Crossref title search · ' + extraction.search_status +
+  return 'Crossref title search · ' + extraction.search_status.replaceAll('_', ' ') +
     (extraction.candidate_doi ? ' · Candidate DOI ' + extraction.candidate_doi : '');
 }
 
@@ -95,6 +96,12 @@ function applyDecisions(ref, data) {
     if (skipped) data.summary[finding.severity === 'error' ? 'errors' : 'warnings']--;
     return !skipped;
   });
+  for (const op of box.operations) {
+    if (!op.change || ref.findings.some(f => f.rule_id === op.rule && f.start === op.start)) continue;
+    ref.findings.push({severity: 'warning', rule_id: op.rule, message: op.reason,
+      start: op.start, end: op.end, color: 'yellow'});
+    data.summary.warnings++;
+  }
   // Rescan after one unique edit per paragraph so positions cannot drift.
   const ready = box.operations.find(op => op.action === 'auto' && op.edit);
   ref.minor_corrections = ready ? [{...ready.edit, paragraph_index: ref.paragraph_index,
@@ -111,6 +118,7 @@ async function extractReferences(data, paragraphs = [], controller = null) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({engine: engine.value, online: online.checked,
         search_titles: searchTitles.checked, texts: batch.map(ref => ref.text),
+        links: batch.map(ref => ref.links ?? paragraphs[ref.paragraph_index]?.links ?? null),
         italics: batch.map(ref => {
           if (ref.italics) return ref.italics;
           const p = paragraphs[ref.paragraph_index];

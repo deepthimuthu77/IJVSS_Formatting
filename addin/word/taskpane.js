@@ -36,11 +36,27 @@ function safeWordContent(xml, singleRun) {
   if (!body || paragraphs.length !== 1 || doc.getElementsByTagName('parsererror').length) return false;
   const runs = paragraphs[0].getElementsByTagNameNS(ns, 'r');
   if (!runs.length || (singleRun && runs.length !== 1)) return false;
-  return Array.from(paragraphs[0].children).every(n => ['r', 'pPr'].includes(n.localName)) &&
+  return Array.from(paragraphs[0].children).every(n => ['r', 'pPr'].includes(n.localName) ||
+    (!singleRun && n.localName === 'hyperlink' && Array.from(n.children).every(r => r.localName === 'r'))) &&
     Array.from(runs).every(run => Array.from(run.children).every(n => ['t', 'rPr'].includes(n.localName)));
 }
 
+function wordLinks(xml) {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const links = Array.from(doc.getElementsByTagNameNS('*', 'hyperlink'));
+  const rels = Array.from(doc.getElementsByTagNameNS('*', 'Relationship'));
+  return links.map(link => {
+    const id = link.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    return rels.find(r => r.getAttribute('Id') === id)?.getAttribute('Target') || '';
+  });
+}
+
 async function applyCorrection(proposal) {
+  if (typeof proposal.after !== 'string' && typeof proposal.italic !== 'boolean') {
+    throw new Error('This operation needs a manual check.');
+  }
+  if (proposal.url && (!/^https:\/\/doi\.org\/10\.\d{4,9}\/[^\s<>?#\\]+$/i.test(proposal.url) ||
+      !proposal.after.endsWith(proposal.url))) throw new Error('Check the DOI link manually.');
   await Word.run(async context => {
     const paragraphs = context.document.body.paragraphs;
     paragraphs.load('items/text');
@@ -54,7 +70,12 @@ async function applyCorrection(proposal) {
     if (!safeWordContent(whole.value, false)) {
       throw new Error('This reference contains protected or complex Word content. Edit it manually.');
     }
+    const links = wordLinks(whole.value);
+    if (proposal.url && links.length) throw new Error('Check the existing Word hyperlink before editing the DOI.');
     if (proposal.before) {
+      if (proposal.before.length > 250 || proposal.before.includes('^')) {
+        throw new Error('This selection cannot be searched reliably in Word. Edit it manually.');
+      }
       const matches = paragraph.getRange().search(proposal.before, {matchCase: true, matchWildcards: false});
       matches.load('items/text');
       await context.sync();
@@ -62,18 +83,23 @@ async function applyCorrection(proposal) {
         throw new Error('Word could not locate the text uniquely. Review this correction manually.');
       }
       const target = matches.items[0];
-      if (typeof proposal.italic === 'boolean') {
-        target.font.italic = proposal.italic;
-      } else {
-        const fragment = target.getOoxml();
-        await context.sync();
-        if (!safeWordContent(fragment.value, true)) {
-          throw new Error('This text spans multiple Word runs. Apply the change manually.');
-        }
-        target.insertText(proposal.after, Word.InsertLocation.replace);
+      const fragment = target.getOoxml();
+      await context.sync();
+      if (!safeWordContent(fragment.value, proposal.after != null) || wordLinks(fragment.value).length) {
+        throw new Error('The selection includes a link or mixed Word formatting. Apply it manually.');
       }
+      const edited = proposal.after == null ? target :
+        target.insertText(proposal.after, Word.InsertLocation.replace);
+      if (typeof proposal.italic === 'boolean') edited.font.italic = proposal.italic;
+      if (proposal.url) edited.hyperlink = proposal.url;
     } else {
-      paragraph.getRange('Content').insertText(proposal.after, Word.InsertLocation.end);
+      if (!proposal.url) throw new Error('Cannot locate this edit in Word.');
+      const prefix = proposal.after.slice(0, -proposal.url.length);
+      let anchor = paragraph.getRange('Content');
+      if (prefix) anchor = anchor.insertText(prefix, Word.InsertLocation.end);
+      const inserted = anchor.insertText(proposal.url, Word.InsertLocation.end);
+      inserted.font.italic = false;
+      inserted.hyperlink = proposal.url;
     }
     await context.sync();
   });
@@ -86,7 +112,8 @@ async function applyWordOperation(ref, op) {
   try {
     if (canMarkup && hasMarkup()) await clearReviewMarkup();
     await applyCorrection({paragraph_index: ref.paragraph_index, reference_text: ref.text,
-      before: op.edit?.before ?? op.original, after: op.edit?.after, italic: op.change.italic});
+      before: op.edit?.before ?? op.original, after: op.edit?.after ?? op.change.replacement,
+      url: op.change.url, italic: op.change.italic});
   } catch (error) {
     statusLine.textContent = error.message;
     statusLine.tabIndex = -1;
@@ -123,7 +150,7 @@ function renderProposals(items) {
         let applied = false;
         try {
           if (canMarkup && hasMarkup()) await clearReviewMarkup();
-          await applyCorrection(proposal);
+          await applyCorrection({...proposal, url: proposal.after.trim().replace(/^\.\s+/, '')});
           lookupStatus.textContent = `Applied DOI correction to reference ${proposal.reference_number}. Verifying…`;
           card.remove();
           lastScan = null; updateActions();
@@ -224,12 +251,14 @@ async function readReferences(context) {
     const batch = ranges.slice(batchStart, batchStart + batchSize);
     statusLine.textContent = `Reading formatting: ${batchStart} of ${ranges.length} reference paragraphs…`;
     for (const entry of batch) {
-      entry.words = entry.paragraph.getRange().getTextRanges([' '], false);
+      const range = entry.paragraph.getRange('Content');
+      entry.words = range.getTextRanges([' '], false);
+      entry.xml = range.getOoxml?.();
       entry.words.load({text: true, font: {italic: true}});
     }
     await context.sync();
 
-    for (const {index, words} of batch) {
+    for (const {index, words, xml} of batch) {
       const text = paragraphs[index];
       const italics = new Array(text.length).fill(null);
       let offset = 0;
@@ -243,7 +272,7 @@ async function readReferences(context) {
         offset = position + wordText.length;
       }
       let codeUnit = 0;
-      paragraphs[index] = {text, italics: Array.from(text, char => {
+      paragraphs[index] = {text, links: xml ? wordLinks(xml.value) : null, italics: Array.from(text, char => {
         const italic = italics[codeUnit];
         codeUnit += char.length;
         return italic;

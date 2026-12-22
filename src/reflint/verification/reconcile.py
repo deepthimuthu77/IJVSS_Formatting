@@ -315,8 +315,10 @@ def check_venue(body, fields, work):
 
 
 LITERAL_TAIL = re.compile(
-    r'[,;]\s*(?P<volume>\d(?: *\d){0,6})\s*(?:\((?P<issue>[^()]+)\))?\s*[,;:.]\s*'
-    r'(?P<pages>\d(?: *\d){0,11}(?:\s*[-\u2013]\s*\d(?: *\d){0,11})?)\.?$')
+    r'[,;]\s*(?:vol(?:ume)?\.?\s*)?(?P<volume>\d(?: *\d){0,6})\s*'
+    r'(?:\((?P<issue>[^()]+)\)|,\s*(?:no\.?|issue)\s*(?P<issue_label>\d+))?\s*[,;:.]\s*'
+    r'(?:art(?:icle)?\.?\s*no\.?\s*|pp?\.\s*)?'
+    r'(?P<pages>\d(?: *\d){0,11}(?:\s*[-\u2013]\s*\d(?: *\d){0,11})?)\.?$', re.I)
 
 
 def literal_tail(body, fields):
@@ -324,6 +326,8 @@ def literal_tail(body, fields):
     if not match:
         return None
     values = match.groupdict()
+    label = values.pop('issue_label')
+    values['issue'] = values['issue'] or label
     for name in ('volume', 'pages'):
         values[name] = values[name].replace(' ', '')
     venue = key(fields.get('venue'))

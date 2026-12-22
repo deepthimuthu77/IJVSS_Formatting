@@ -8,7 +8,15 @@ from lxml import etree as xml
 
 from ..formatting.check import W, read_paragraph
 from ..pipeline import review
-from .word_notes import DOC
+from .word_notes import DOC, RELS
+from .approval import approved
+from ..formatting.templates import render, SAFE_ID
+from ..rules import RULES
+
+REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
+OFFICE_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+RID = '{'+OFFICE_NS+'}id'
+HYPERLINK = OFFICE_NS+'/hyperlink'
 
 MAX_FILE = 20 * 1024 * 1024
 MAX_EXPANDED = 80 * 1024 * 1024
@@ -16,9 +24,12 @@ SPACE = '{http://www.w3.org/XML/1998/namespace}space'
 PROTECTED = 'Contains links, fields, annotations or complex formatting. Edit this reference in Word.'
 
 
-def ordinary(p):
+def ordinary(p, targets):
     for child in p:
         if child.tag == W + 'pPr':
+            continue
+        if child.tag == W+'hyperlink' and child.get(RID) in targets and all(
+                n.tag == W+'r' and all(v.tag in (W+'rPr', W+'t') for v in n) for n in child):
             continue
         if (child.tag != W + 'r' or any(n.tag not in (W+'rPr', W+'t') for n in child)
                 or len(child.findall(W+'t')) != 1):
@@ -46,49 +57,95 @@ def piece(run, text, italic=None):
     return clone
 
 
-def apply_changes(p, changes):
-    """Offsets refer to stripped text. Work backwards so earlier offsets stay valid."""
+def target_map(rels):
+    return {node.get('Id'): node.get('Target') for node in rels
+            if node.get('Type') == HYPERLINK and node.get('TargetMode') == 'External'
+            and node.get('Target') and node.get('Id')}
+
+
+def hyperlinks(p, targets):
+    return [targets.get(n.get(RID), '') for n in p.iter(W+'hyperlink')]
+
+
+def make_link(run, url, rels):
+    if not url.startswith(RULES['doi_prefix']) or not SAFE_ID.fullmatch(url[len(RULES['doi_prefix']):]):
+        raise ValueError('Invalid DOI hyperlink.')
+    ids = {r.get('Id') for r in rels}
+    idx = len(ids) + 1
+    while 'rId'+str(idx) in ids:
+        idx += 1
+    identifier = 'rId'+str(idx)
+    xml.SubElement(rels, '{'+REL_NS+'}Relationship', Id=identifier, Target=url,
+                   Type=HYPERLINK, TargetMode='External')
+    link = xml.Element(W+'hyperlink')
+    link.set(RID, identifier)
+    link.append(piece(run, url, False))
+    return link
+
+
+def apply_changes(p, changes, rels):
+    """Split only selected ordinary runs. Leave hyperlinks and all other runs intact."""
     text, flags = read_paragraph(p)
-    if not ordinary(p):
+    targets = target_map(rels)
+    if not ordinary(p, targets):
         raise ValueError(PROTECTED)
+    expected = render(text, changes, flags)
+    original_links = hyperlinks(p, targets)
+    added = [c['url'] for c in changes if c.get('url')]
+    if len(added) > 1 or (added and original_links):
+        raise ValueError('Cannot safely insert another link here.')
     raw = ''.join(n.text or '' for n in p.iter(W+'t'))
     leading = len(raw) - len(raw.lstrip())
-    limit = len(text)
-    for change in sorted(changes, key=lambda item: item['start'], reverse=True):
+    for change in sorted(changes, key=lambda c: (c['start'], c['end']), reverse=True):
         lo, hi = change['start'], change['end']
-        if not 0 <= lo < hi <= limit:
-            raise ValueError('Changes overlap or fall outside the reference. Scan again.')
-        limit = lo
-        italic = change.get('italic')
-        if italic is None:
-            if hi != lo + 1:
-                raise ValueError('Expected a single punctuation change.')
-            replacement = change['replacement']
-            text = text[:lo] + replacement + text[hi:]
-            flags[lo:hi] = [flags[lo]] * len(replacement)
-        else:
-            flags[lo:hi] = [italic] * (hi-lo)
         offset = -leading
-        for run in p.findall(W+'r'):
-            value = run.findtext(W+'t') or ''
+        parts = []
+        for run in p.iter(W+'r'):
+            value = ''.join(n.text or '' for n in run.findall(W+'t'))
             a, b = max(0, lo-offset), min(len(value), hi-offset)
             offset += len(value)
-            if a >= b:
+            if a >= b and not (lo == hi == len(text) and a == b and a > 0):
                 continue
-            if italic is None:
-                run.find(W+'t').text = value[:a] + replacement + value[b:]
-                run.find(W+'t').set(SPACE, 'preserve')
-            else:
-                for part, style in ((value[:a], None), (value[a:b], italic), (value[b:], None)):
-                    if part:
-                        run.addprevious(piece(run, part, style))
-                p.remove(run)
-    if read_paragraph(p) != (text, flags):
-        raise ValueError('The edited text or formatting could not be verified. No copy created.')
+            if run.getparent() is not p:
+                raise ValueError('A selection overlaps an existing Word link. Edit it in Word.')
+            parts.append((run, value, a, b))
+        if not parts:
+            raise ValueError('Cannot locate this change. Scan the document again.')
+        replacement = change.get('replacement')
+        if replacement and len(parts) > 1:
+            styles = {xml.tostring(r.find(W+'rPr')) if r.find(W+'rPr') is not None else None
+                      for r, _, _, _ in parts}
+            if len(styles) > 1:
+                raise ValueError('The replacement crosses different Word styles. Edit it in Word.')
+        for index, (run, value, a, b) in enumerate(parts):
+            if a:
+                run.addprevious(piece(run, value[:a]))
+            middle = value[a:b] if replacement is None else (replacement if not index else '')
+            if middle and change.get('url'):
+                url = change['url']
+                if not middle.endswith(url):
+                    raise ValueError('Link text does not match the approved DOI.')
+                if middle[:-len(url)]:
+                    run.addprevious(piece(run, middle[:-len(url)], False))
+                run.addprevious(make_link(run, url, rels))
+            elif middle:
+                run.addprevious(piece(run, middle, change.get('italic')))
+            if value[b:]:
+                run.addprevious(piece(run, value[b:]))
+            p.remove(run)
+    if read_paragraph(p) != expected or hyperlinks(p, target_map(rels)) != original_links + added:
+        raise ValueError('Edited text, italics or links failed verification. No copy created.')
+
+
+def parse_part(data):
+    node = xml.fromstring(data, xml.XMLParser(resolve_entities=False, load_dtd=False, no_network=True))
+    if node.getroottree().docinfo.doctype:
+        raise ValueError('Unsupported document declarations.')
+    return node
 
 
 def process(raw, scan, selections=None):
-    """Recompute eligible actions locally on export. Never accept replacement text from a client."""
+    """Verify each selected plan against its source or replay a local operation."""
     if not raw or len(raw) > MAX_FILE:
         raise ValueError('Choose a non-empty .docx file up to 20 MB.')
     try:
@@ -101,9 +158,11 @@ def process(raw, scan, selections=None):
                     or sum(i.file_size for i in src.infolist()) > MAX_EXPANDED
                     or src.getinfo(DOC).file_size > 12*1024*1024):
                 raise ValueError('Choose a standard, unsigned .docx file without macros or encryption.')
-            doc = xml.fromstring(src.read(DOC), xml.XMLParser(resolve_entities=False,
-                                                             load_dtd=False, no_network=True))
-            if doc.getroottree().docinfo.doctype or doc.find(W+'body') is None:
+            doc = parse_part(src.read(DOC))
+            rels = parse_part(src.read(RELS)) if RELS in names else xml.Element(
+                '{'+REL_NS+'}Relationships', nsmap={None: REL_NS})
+            targets = target_map(rels)
+            if doc.find(W+'body') is None:
                 raise ValueError('Unsupported Word document structure.')
             paragraphs = doc.find(W+'body').findall(W+'p')
             inputs = [dict(zip(('text', 'italics'), read_paragraph(p))) for p in paragraphs]
@@ -113,7 +172,8 @@ def process(raw, scan, selections=None):
                 for ref in refs:
                     idx = ref['paragraph_index']
                     ref['italics'] = inputs[idx]['italics']
-                    if not ordinary(paragraphs[idx]):
+                    ref['links'] = hyperlinks(paragraphs[idx], targets)
+                    if not ordinary(paragraphs[idx], targets):
                         ref['protected'] = PROTECTED
                 return report
             if not isinstance(selections, list) or len(selections) > len(refs):
@@ -126,21 +186,32 @@ def process(raw, scan, selections=None):
                 ref = pending.pop(idx, None)
                 if not ref or ref['text'] != choice['text']:
                     raise ValueError('This document has changed. Scan it again.')
-                row, = review([ref['text']], 'local', None, italics=[inputs[idx]['italics']])
-                allowed = {(op['rule'], op['start'], op['end']): op['change']
-                           for op in row['glassbox']['operations'] if 'change' in op}
+                flags = inputs[idx]['italics']
+                links = hyperlinks(paragraphs[idx], targets)
                 changes = []
+                allowed = None
                 for item in choice['items']:
-                    change = allowed.get((item['rule'], item['start'], item['end']))
+                    if 'receipt' in item:
+                        change = approved(ref['text'], flags, links, item)
+                    else:
+                        # Legacy clients can only request independently replayable local edits.
+                        if allowed is None:
+                            row, = review([ref['text']], 'local', None, italics=[flags], links=[links])
+                            allowed = {(op['rule'], op['start'], op['end']): op['change']
+                                       for op in row['glassbox']['operations'] if 'change' in op}
+                        change = allowed.get((item['rule'], item['start'], item['end']))
                     if not change:
                         raise ValueError(f"Reference {ref['reference_number']} requires manual editing in Word.")
                     changes.append(change)
-                apply_changes(paragraphs[idx], changes)
+                apply_changes(paragraphs[idx], changes, rels)
             out = BytesIO()
+            parts = {DOC: doc}
+            if target_map(rels) != targets:
+                parts[RELS] = rels
             with ZipFile(out, 'w', ZIP_DEFLATED) as dst:
-                for name in names:
-                    dst.writestr(name, xml.tostring(doc, encoding='UTF-8', xml_declaration=True)
-                                 if name == DOC else src.read(name))
+                for name in names + [n for n in parts if n not in names]:
+                    dst.writestr(name, xml.tostring(parts[name], encoding='UTF-8', xml_declaration=True)
+                                 if name in parts else src.read(name))
             return out.getvalue()
     except (BadZipFile, xml.XMLSyntaxError, CompressionError, RuntimeError, KeyError, EOFError, OSError) as exc:
         raise ValueError('Cannot read this file. Choose a valid, unencrypted .docx document.') from exc

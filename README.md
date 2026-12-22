@@ -22,12 +22,20 @@ rules remain the source of formatting decisions.
 
 ## Correction levels
 
-- **Opt-in corrections** cover safe punctuation changes.
-- **Editor approval** covers italics. Other suggestions, including DOI
-  normalization and volume or article-number formatting, can require a
-  manual edit followed by a rescan.
-- **Review only:** ambiguous type, conflicting metadata, uncertain DOI, or
-  page-versus-article-number decisions.
+- **Opt-in corrections** cover high-confidence punctuation with a unique anchor.
+- **Editor approval** covers proposals such as italicising a publication,
+  using a known journal abbreviation, formatting volume and issue, putting
+  a labelled volume before pages, keeping pages over an ISBN, and linking
+  a verified DOI.
+- **Review only** covers conflicting evidence, uncertain identifiers, and
+  numeric locators that cannot be confirmed as article numbers.
+
+The shared planner recognises journal, article, conference, book and thesis
+layouts. For example, a printed `Vol. 12, No. 2, 45-53` can become
+`12(2), 45-53` without changing the numbers. The proposal includes the
+formatted reference, the exact edits and a separate list of evidence gaps.
+Incomplete layouts still get field checks. Unidentified spans are left in
+place. Other source types have checks but no complete formatting template.
 
 Every correction records its rule, source, confidence and original text. The
 Word add-in supports refresh, clear and undo-safe markup. Highlights are only
@@ -54,7 +62,7 @@ paragraph.
 
 The pane can apply safe corrections, refresh highlights, clear RefLint markup,
 and navigate to each affected reference. Scans start read-only. Select an
-individual fix or italics change to apply it and rescan. Bulk punctuation
+proposed edit to apply it and rescan. Bulk punctuation
 correction is opt-in under **Scan settings**. Complex Word runs can require
 manual editing. The shared parser works with the optional classifier disabled.
 
@@ -89,10 +97,10 @@ Word rescans after each punctuation pass. If you enable
 looks up the printed identifiers in its cache and sends uncached identifiers
 to Crossref while GROBID parses the text. Without that option no online
 requests are made by extraction. References without a DOI use local rules
-unless you also enable title search. That option sends unresolved extracted
-titles to Crossref and caches the results locally. RefLint checks the returned
-authors, dates and publication details before clearing a warning. It never
-inserts a DOI during extraction.
+unless you also enable title search. That option sends eligible extracted
+titles, including those of otherwise clean references, to Crossref and caches the results locally. RefLint checks the returned
+authors, dates and publication details before clearing a warning. A unique corroborated candidate can be approved as an HTTPS link.
+The scan itself leaves the document unchanged.
 The separate **Find and verify DOIs** action can search by title or citation.
 An identity match does not certify IJVSS formatting or resolve every field.
 After extraction, select a field in the review toolbar to inspect its extracted
@@ -112,7 +120,8 @@ Both interfaces show one review panel per reference.
 **Needs review** counts their union once. Preview-only suggestions may
 still take a manual action even when there is no unresolved decision.
 
-The extraction response includes a `glassbox` with `operations`, `omitted`,
+The extraction response includes a `layout` of printed fields and offsets,
+a versioned `plan` with proposed text and italic spans, and a `glassbox` with `operations`, `omitted`,
 `verification`, `formatting_review` and `needs_review`. Each operation records
 its rule, dependencies, original span, reason, source and confidence.
 Only `auto` operations are eligible for the existing opt-in minor corrections.
@@ -165,13 +174,19 @@ The HTTPS Word server and hosted configurations do not serve upload routes.
    to see the readings, agreements, omissions and unresolved details.
    Tab moves between controls, Enter opens a reference and Space toggles
    a change. **Mark reviewed** tracks progress without approving any edits.
-4. Select individual changes or all eligible punctuation in this document.
-   Preview them and download a separate copy. The server rechecks every
-   Word selection offline and refuses stale or overlapping changes. Complex
-   paragraphs containing fields, links, annotations or tracked edits can be
-   read-only. Review inherited styles and references inside tables in Word.
-5. **Export report** saves a JSON file containing the original references,
-   evidence and selections. Download each document and report separately
+4. Select individual changes, all proposed edits for one reference, or all
+   eligible punctuation in this document. Preview and download a separate
+   copy. An approval is tied to scanned text, italics, links, edit and rule
+   version. Rescan after restarting the server. RefLint preserves existing
+   links and refuses overlapping changes or edits inside links. Fields,
+   annotations, tracked edits and mixed styles can require a manual edit.
+   Check inherited styles and references inside tables in Word.
+5. The workspace rescans the copy with the same lookup settings. Select
+   **Review the downloaded copy** to see remaining work. The document
+   picker keeps the original and the rescanned copy separate.
+6. **Export report** saves the references, evidence and selections as JSON.
+   After a successful rescan the original's report includes applied edits
+   and remaining checks from the latest download. Download each document and report separately
    before leaving. Closing the page discards the review session. Online
    metadata queries and responses use the existing local SQLite cache.
 
@@ -227,9 +242,9 @@ Word add-in and local web interface are the supported user-facing deliverables.
 ## Privacy and external lookups
 
 Rule-only checks run locally. Online verification sends only extracted
-bibliographic query text to Crossref or another configured metadata provider.
+bibliographic query text to Crossref.
 The original manuscript is not uploaded to those services. Lookups have
-timeouts, retries, caching and an offline fallback.
+timeouts and a local cache. A failed lookup leaves verification unresolved.
 
 ## Model fallback
 

@@ -13,6 +13,8 @@ from .verification.crossref_verify import API, cached_request
 from .parsing.doi import find_doi
 from .parsing.general_parser import parse
 from .parsing.grobid import PORTS, extract
+from .parsing.structure import structure
+from .formatting.templates import plan_reference
 from .formatting.operations import glassbox, inspect_text
 from .verification.reconcile import key, reconcile
 from .verification.review_fields import review_fields
@@ -53,7 +55,17 @@ def combine(text, reader, model, work):
             fields[name] = printed[name]
             filled.append(name)
     fields.setdefault('authors', [])
+    layout = structure(text, reader)
+    literal = layout['fields']
+    # A labelled issue can be mistaken for the whole venue and volume.
+    if layout['kind'] in ('journal', 'article') and re.search(
+            r'\b(?:vol(?:ume)?|issue|no)\b', literal['numbers'], re.I):
+        fields.update(title=literal['title'], venue=literal['journal'],
+                      volume=literal['volume'], issue=literal.get('issue'), pages=literal['pages'])
+    if layout['kind'] == 'book' and literal.get('isbn'):
+        fields.update(title=literal['title'], venue=None, pages=literal.get('pages'))
     row = reconcile(text, fields, work)
+    row['layout'] = layout
     states = row['decisions']
     row['reader'] = reader
     row['grobid'] = model
@@ -112,7 +124,8 @@ def valid_work(work):
                for k in ('volume', 'issue', 'article-number', 'page', 'type'))
 
 
-def review(texts, engine, cache, online=False, search_titles=False, *, italics=None, doi_titles=None):
+def review(texts, engine, cache, online=False, search_titles=False, *, italics=None,
+           doi_titles=None, links=None):
     if (not isinstance(engine, str) or engine not in (*PORTS, 'local')
             or not isinstance(texts, list) or not 1 <= len(texts) <= 1000):
         raise ValueError('Select local, crf or deep and supply 1 to 1000 references.')
@@ -120,6 +133,12 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         raise ValueError('Each reference must contain text.')
     if italics is None:
         italics = [None] * len(texts)
+    if links is None:
+        links = [None] * len(texts)
+    if not isinstance(links, list) or len(links) != len(texts) or any(
+            v is not None and (not isinstance(v, list) or not all(isinstance(x, str) for x in v))
+            for v in links):
+        raise ValueError('Hyperlinks must align with the supplied references.')
     if (not isinstance(italics, list) or len(italics) != len(texts)
             or any(flags is not None and (not isinstance(flags, list) or len(flags) != len(text))
                    for flags, text in zip(italics, texts))):
@@ -165,10 +184,16 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             if index in failures:
                 continue
             title = query_title(row)
-            if title and not find_doi(text) and row['decisions']['doi'] == 'no_doi':
+            if find_doi(text) or row['decisions']['doi'] != 'no_doi':
+                continue
+            if title and key(title) in key(text) and row['decisions']['title'] != 'unresolved':
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])
+            else:
+                row['search_status'] = 'insufficient_fields'
+            if row['search_status'] != 'corroborated':
+                row['review'].append('Missing DOI could not be verified')
     for index, ((text, _, _, doi), row, observed) in enumerate(zip(results, rows, italics)):
         work = metadata.get(doi)
         if index in failures:
@@ -185,4 +210,5 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                     for k in ('change', 'edit', 'replacement'):
                         op.pop(k, None)
                     row['glassbox']['formatting_review'] = True
+        plan_reference(text, observed, links[index], row, work)
     return rows

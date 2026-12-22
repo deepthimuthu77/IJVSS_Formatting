@@ -57,7 +57,7 @@
 </select>
 <p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
-<label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also send unresolved titles without a DOI</label>
+<label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also search by title for missing DOIs</label>
 <p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
         <button id="scan" class="primary">Scan references</button>
         <p class="hint">Read-only scan. Your original stays untouched.</p>
@@ -76,6 +76,7 @@
       <span id="selected" role="status"></span><button id="select-minor">Select safe punctuation</button><button id="reset-selection">Clear selection</button>
     </div>
     <p id="export-status" role="status"></p>
+    <button id="inspect-copy" hidden>Review the downloaded copy</button>
   </div>
   <section id="review-tools" aria-label="Review workspace" hidden>
   <div id="summary" role="group" aria-label="Filter references"></div>
@@ -97,7 +98,8 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <h2 id="guide-title">Reviewing with RefLint</h2>
   <p>Scan one or more Word documents, or paste plain text. Select a reference to see the original, proposed edits and evidence.</p>
-  <p><b>Formatting</b> follows IJVSS. Tick changes to preview them. Only selected edits go into your download. For a manual check, edit the original in Word and rescan.</p>
+  <p><b>Formatting</b> follows IJVSS. Select individual edits or all proposals for one reference. Only selected edits go into your download.</p>
+  <p>RefLint rescans the copy with the same settings. Choose <b>Review the downloaded copy</b> to see remaining checks. Use the document list to return to your original.</p>
   <p><b>Verification</b> compares printed fields. Online checks are optional. A DOI match alone cannot confirm every field.</p>
   <p>Use Tab to move, Enter to open a reference and Space to select an edit. Marking a reference reviewed tracks progress only.</p>
   <p>Documents stay in memory on this computer. Download your reviewed copy and JSON report for each file before leaving. Closing the page clears the session.</p>

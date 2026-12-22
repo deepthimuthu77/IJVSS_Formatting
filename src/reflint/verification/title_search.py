@@ -13,8 +13,8 @@ from .reconcile import folded, journal_alias, key, surname_evidence, venue_match
 def query_title(row):
     fields = row['fields']
     title = (fields.get('title') or '').strip()
-    if (row['doi_status'] == 'no_doi' and row['review'] and not fields.get('doi')
-            and fields.get('authors') and fields.get('year') and 15 <= len(title) <= 300
+    if (row['doi_status'] == 'no_doi' and not fields.get('doi')
+            and fields.get('authors') and fields.get('year') and 8 <= len(title) <= 300
             and not re.search(r'@|https?://|www\.|10\.\d{4,9}/', title, re.I)):
         return title
     return None
@@ -37,7 +37,7 @@ def identity(fields, work):
     authors = [a.get('family') for a in work.get('author') or []]
     dates = {str(work_year({k: work.get(k) or {}}))
              for k in ('issued', 'published', 'published-print', 'published-online')}
-    return (re.fullmatch(r'10\.\d{4,9}/\S+', work.get('DOI') or '') and key(title)
+    return (re.fullmatch(r'10\.\d{4,9}/[^\s<>?#\\]+', work.get('DOI') or '') and key(title)
             and key(title) == key(fields['title'])
             and authors and all(authors) and fields['year'] in dates
             and list(map(folded, authors)) == list(map(folded, fields['authors'])))
@@ -54,14 +54,18 @@ def supported(text, fields, work):
         return False
     if not key(body).startswith(key(fields['title']) + key(venue)):
         return False
-    for field, name in (('volume', 'volume'), ('issue', 'issue'), ('pages', 'page')):
+    article = str(work.get('article-number') or '')
+    single = (article and article.isdigit() and article == fields.get('pages')
+              and work.get('type') == 'journal-article' and not work.get('page'))
+    for field, name in (('volume', 'volume'), ('issue', 'issue'),
+                        ('pages', 'article-number' if single else 'page')):
         value = fields.get(field)
         if value and value.replace('\u2013', '-') != str(work.get(name) or '').replace('\u2013', '-'):
             return False
     if work.get('type') not in ('journal-article', 'proceedings-article'):
         return False
     span = re.fullmatch(r'([0-9]{1,7})[-\u2013]([0-9]{1,7})', fields.get('pages') or '')
-    if not span or int(span[1]) >= int(span[2]):
+    if not single and (not span or int(span[1]) >= int(span[2])):
         return False
     volume = fields.get('volume') or ''
     issue = fields.get('issue') or ''
@@ -70,8 +74,11 @@ def supported(text, fields, work):
     tail = re.escape(volume) + (r'\s*\(' + re.escape(issue) + r'\)' if issue else '')
     if volume:
         tail += r'\s*[,;:.]\s*'
-    tail += span[1] + r'\s*[-\u2013]\s*' + span[2] + r'\.?\s*$'
-    suffix = re.search(r'[,;]\s*' + tail, body)
+    if single:
+        tail += r'(?:art(?:icle)?\.?\s*no\.?\s*)?' + re.escape(article)
+    else:
+        tail += span[1] + r'\s*[-\u2013]\s*' + span[2]
+    suffix = re.search(r'[,;]\s*' + tail + r'\.?\s*$', body, re.I)
     return bool(suffix and key(body[:suffix.start()]) == key(fields['title']) + key(venue))
 
 

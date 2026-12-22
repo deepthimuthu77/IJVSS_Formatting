@@ -15,6 +15,7 @@ from .verification.crossref_verify import clean_doi
 from .research.train_logistic import metadata_tokens
 from .verification.proposals import propose
 from .pipeline import review
+from .documents.approval import receipt
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
 DEFAULT_MODEL = ASSETS.parent / 'data/reference_type_logistic.joblib'
@@ -227,20 +228,17 @@ class Handler(BaseHTTPRequestHandler):
                     rows = review(payload.get('texts'), payload.get('engine'),
                                   self.server.doi_cache, payload.get('online') is True,
                                   payload.get('search_titles') is True,
-                                  italics=payload.get('italics'), doi_titles=self.server.doi_titles)
+                                  italics=payload.get('italics'), links=payload.get('links'),
+                                  doi_titles=self.server.doi_titles)
                 except ConnectionError as exc:
                     return self._json(503, {'error': str(exc)})
-                # A Word export replays its selection offline, even after an online scan.
-                if self.web and (payload.get('online') or payload.get('engine') != 'local'):
-                    for text, flags, row in zip(payload['texts'], payload.get('italics') or [], rows):
-                        if flags is None:
-                            continue
-                        local, = review([text], 'local', None, italics=[flags])
-                        allowed = [(op['rule'], op.get('change')) for op in local['glassbox']['operations']]
-                        for op in row['glassbox']['operations']:
-                            if 'change' in op and (op['rule'], op['change']) not in allowed:
-                                del op['change']
-                                op['manual_only'] = True
+                if self.web:
+                    links = payload.get('links') or [None] * len(rows)
+                    for i, flags in enumerate(payload.get('italics') or []):
+                        if flags is not None:
+                            for op in rows[i]['glassbox']['operations']:
+                                if 'change' in op:
+                                    op['receipt'] = receipt(payload['texts'][i], flags, links[i], op)
                 return self._json(200, {'results': rows})
             if route == '/scan':
                 return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,

@@ -1,6 +1,7 @@
 // Run against a loopback --web server with playwright-core, axe-core and Chrome.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
 const url = 'http://127.0.0.1:' + Number(process.env.REFLINT_TEST_PORT || 8767);
 
@@ -52,6 +53,36 @@ test('keyboard review, safe selection, filtering and download', async t => {
   assert.match(await page.innerText('#detail'), /No matching/);
   await page.getByText('Clear filters').click();
   assert.match(await page.innerText('#selected'), /^2 changes/);
+});
+
+test('Word upload, per-reference approval, rescan and original are independent', async t => {
+  const page = await open(t, 980);
+  const buffer = execFileSync(process.env.PYTHON || 'python', ['-c', [
+    'import io, sys, zipfile',
+    'buf = io.BytesIO()',
+    'with zipfile.ZipFile(buf, "w") as archive:',
+    '    archive.writestr("[Content_Types].xml", "<Types/>")',
+    '    text = ["References", "A. Rao. 2024, Road safety, IEEE Access, Vol. 12, No. 2, 10-20."]',
+    '    doc = "".join("<w:p><w:r><w:t>"+t+"</w:t></w:r></w:p>" for t in text)',
+    '    archive.writestr("word/document.xml", \'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>\'+doc+"</w:body></w:document>")',
+    'sys.stdout.buffer.write(buf.getvalue())'
+  ].join('\n')]);
+  await page.goto(url);
+  await page.setInputFiles('#files', {name: 'Synthetic.docx', mimeType: 'application/octet-stream', buffer});
+  await page.click('#scan');
+  await page.getByText('Select all proposed edits for this reference').click();
+  assert.match(await page.innerText('#preview'), /2024\. Road safety, IEEE Access, 12\(2\)/);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+  assert.equal(download.suggestedFilename(), 'Synthetic-reviewed.docx');
+  await page.waitForSelector('#inspect-copy');
+  assert.match(await page.innerText('#export-status'), /3 edits applied/);
+  await page.click('#inspect-copy');
+  assert.equal(await page.innerText('.citation em'), 'IEEE Access');
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+  await check(page);
+  await page.selectOption('#document', '0');
+  assert.match(await page.locator('.citation').first().innerText(), /Vol\. 12/);
+  assert.match(await page.innerText('#selected'), /^3 changes/);
 });
 
 test('Word pane uses the same checks and targets one verified run', async t => {

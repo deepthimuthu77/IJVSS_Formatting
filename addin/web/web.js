@@ -73,6 +73,7 @@ online.checked = searchTitles.checked = false;
 
 function selectDocument() {
   lastScan = reports[picker.selectedIndex];
+  byId('inspect-copy').hidden = !lastScan.rescan;
   exportStatus.textContent = '';
   byId('info').textContent = lastScan.name + ' · ' + lastScan.references.length + ' references · ' +
     lastScan.engine + (lastScan.file ? '' : ' · Text only');
@@ -127,8 +128,8 @@ byId('restart').onclick = () => {
 
 byId('cancel').onclick = () => running?.abort();
 
-async function readInput(file, signal) {
-  const lines = file ? [] : textInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+async function readInput(file, signal, pasted = textInput.value) {
+  const lines = file ? [] : pasted.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (!file && /^references\s*[:.]?$/i.test(lines[0])) lines.shift();
   const response = await fetch(file ? '/document' : '/scan', {
     method: 'POST', signal,
@@ -208,39 +209,86 @@ function stem(data) {
 
 byId('report').onclick = () => {
   const data = {document: lastScan.name, engine: lastScan.engine, online: online.checked,
+    latestExport: lastScan.exportReport,
     searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
       number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
       protected: ref.protected, extraction: ref.extraction
     }))};
-  save(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}), stem(lastScan) + '-report.json');
+  save(new Blob([JSON.stringify(data, (k, v) => k === 'receipt' ? undefined : v, 2)],
+    {type: 'application/json'}), stem(lastScan) + '-report.json');
   exportStatus.textContent = 'JSON report prepared with original text, checks and selected changes.';
 };
+
+byId('inspect-copy').onclick = () => {
+  const next = lastScan.rescan;
+  let index = reports.indexOf(next);
+  if (index < 0) {
+    index = reports.push(next) - 1;
+    picker.add(new Option(next.name, String(index)));
+  }
+  picker.selectedIndex = index;
+  byId('document-picker').hidden = false;
+  selectDocument();
+  byId('review-heading').focus();
+};
+
+async function verifyCopy(data, file, name, text) {
+  const copy = await readInput(file, undefined, text);
+  if (copy.references.length !== data.references.length || copy.references.some((ref, index) =>
+    ref.text !== transformed(data.references[index]).map(part => part.text).join('').trim())) {
+    throw new Error('The copy does not match the selected changes. Check the original.');
+  }
+  await extractReferences(copy);
+  const applied = data.references.flatMap(ref => selectedOps(ref).map(op =>
+    ({reference: ref.reference_number, rule: op.rule, original: op.original, change: op.change,
+      source: op.source, confidence: op.confidence})));
+  const remaining = copy.references.filter(ref => matchesFilter(ref, 'action') ||
+    matchesFilter(ref, 'changes')).map(ref => ({reference: ref.reference_number,
+      text: ref.text, checks: ref.extraction.glassbox}));
+  data.rescan = {...copy, name, file};
+  data.exportReport = {name, applied, remaining};
+  byId('inspect-copy').hidden = false;
+  exportStatus.textContent = applied.length + ' edits applied. Rescanned ' + copy.references.length +
+    ' references. ' + remaining.length + ' still have checks or suggestions. The original is unchanged.';
+}
 
 byId('download').onclick = async () => {
   const data = lastScan;
   const controls = [byId('session'), byId('review-tools')];
   controls.forEach(node => { node.inert = true; });
+  const previousStatus = statusLine.textContent;
   statusLine.textContent = 'Preparing a separate copy…';
+  let prepared = false;
   try {
+    let text, file;
+    const name = stem(data) + (data.file ? '-reviewed.docx' : '-reviewed.txt');
     if (!data.file) {
-      const text = data.references.map(ref => transformed(ref).map(p => p.text).join('')).join('\r\n');
-      save(new Blob([text], {type: 'text/plain;charset=utf-8'}), stem(data) + '-reviewed.txt');
+      text = data.references.map(ref => transformed(ref).map(p => p.text).join('')).join('\r\n');
+      save(new Blob([text], {type: 'text/plain;charset=utf-8'}), name);
     } else {
       const choices = data.references.filter(ref => selectedOps(ref).length).map(ref => ({
         index: ref.paragraph_index, text: ref.text,
-        items: selectedOps(ref).map(({rule, start, end}) => ({rule, start, end}))
+        items: selectedOps(ref).map(({rule, start, end, change, receipt}) =>
+          ({rule, start, end, change, receipt}))
       }));
       const selection = new Blob([JSON.stringify(choices)]);
       const response = await fetch('/export', {method: 'POST', body: new Blob([selection, data.file]),
         headers: {'Selection-Bytes': String(selection.size), 'Content-Type': 'application/octet-stream'}});
       if (!response.ok) throw new Error((await response.json()).error);
-      save(await response.blob(), stem(data) + '-reviewed.docx');
+      file = new File([await response.blob()], name, {type: data.file.type});
+      save(file, name);
     }
-    exportStatus.textContent = 'Copy prepared. The original is unchanged.';
-  } catch (error) { exportStatus.textContent = 'Download failed. ' + error.message; }
+    prepared = true;
+    data.rescan = data.exportReport = null;
+    byId('inspect-copy').hidden = true;
+    statusLine.textContent = 'Rescanning the copy with the selected settings…';
+    await verifyCopy(data, file, name, text);
+  } catch (error) {
+    exportStatus.textContent = (prepared ? 'Copy prepared. Rescan failed. ' : 'Download failed. ') + error.message;
+  }
   finally {
     controls.forEach(node => { node.inert = false; });
     byId('download').focus();
-    if (statusLine.textContent === 'Preparing a separate copy…') statusLine.textContent = '';
+    statusLine.textContent = previousStatus;
   }
 };

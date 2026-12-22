@@ -98,8 +98,8 @@ function render() {
     select.id = 'ref-' + ref.reference_number;
     if (ref === current) select.setAttribute('aria-current', 'true');
     const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
-    const label = ref.done ? 'Reviewed' : ref.extractionFailed ? 'Incomplete' :
-      box?.needs_review ? 'Needs review' : ref.findings.length ? 'Changes' : 'Clear';
+    const label = ref.done ? 'Reviewed' : ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
+      box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
     meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : 'attention'));
     select.append(meta, element('span', title, 'ref-title'));
     li.append(select);
@@ -131,7 +131,7 @@ function transformed(ref) {
     if (change.start < offset) throw new Error('Overlapping changes. Select one edit at a time.');
     original(offset, change.start);
     parts.push({text: change.replacement ?? chars.slice(change.start, change.end).join(''),
-      italic: change.italic ?? ref.italics?.[change.start], changed: true});
+      italic: change.url ? false : change.italic ?? ref.italics?.[change.start], changed: true});
     offset = change.end;
   }
   original(offset, chars.length);
@@ -142,7 +142,22 @@ function preview(ref) {
   const area = byId('preview');
   area.replaceChildren();
   const parts = transformed(ref);
-  if (!parts.some(p => p.changed)) return;
+  if (!parts.some(p => p.changed) || !isBrowser) {
+    const plan = ref.extraction?.plan;
+    if (!plan?.changes || ref.protected) return;
+    area.append(element('h3', 'Proposed reference'));
+    const text = element('p', null, 'citation');
+    const chars = Array.from(plan.text);
+    let offset = 0;
+    for (const [start, end] of plan.italic_spans) {
+      text.append(chars.slice(offset, start).join(''), element('em', chars.slice(start, end).join('')));
+      offset = end;
+    }
+    text.append(chars.slice(offset).join(''));
+    area.append(text);
+    if (isBrowser) area.append(element('p', 'Select changes below to include them in your copy.', 'hint'));
+    return;
+  }
   area.append(element('h3', 'Selected changes'));
   const text = element('p', null, 'citation');
   for (const part of parts) {
@@ -155,13 +170,14 @@ function preview(ref) {
 function operationLine(ref, op) {
   const line = element('div', null, 'operation');
   const message = element('span', null, 'description');
-  const wording = {auto: 'Safe punctuation', approve: 'Approval required', preview: 'Preview only', review: 'Manual check'};
+  const wording = {auto: 'Safe punctuation', approve: 'Approval required',
+    preview: op.change ? 'Approval required' : 'Preview only', review: 'Manual check'};
   const finding = ref.findings.find(f => f.rule_id === op.rule && f.start === op.start);
   message.append(element('strong', finding?.message || op.reason));
   if (finding && finding.message !== op.reason) message.append(element('p', op.reason, 'hint'));
   if (op.edit || op.replacement != null) {
     const diff = element('p', null, 'diff');
-    diff.append(element('del', op.edit?.before ?? op.original), ' → ',
+    diff.append(element('del', op.edit?.before ?? (op.original || 'Missing')), ' → ',
       element('ins', (op.edit?.after ?? op.replacement) || 'Remove'));
     message.append(diff);
   } else if (op.original) message.append(element('p', '“' + op.original + '”', 'snippet'));
@@ -245,7 +261,9 @@ function renderDetail(ref, index) {
   head.append(heading, previous, next);
   const back = control('Back to list', () => byId('ref-' + activeReference).focus(), 'link back');
   detail.append(back, head);
-  const type = ref.reference_type === 'unknown' ? extraction?.reader?.kind || 'unknown' : ref.reference_type;
+  const layout = extraction?.plan?.template;
+  const type = layout && layout !== 'unknown' ? layout :
+    ref.reference_type === 'unknown' ? extraction?.reader?.kind || 'unknown' : ref.reference_type;
   const hint = ref.reference_type_source === 'ml' ? ' · ML suggestion' :
     ref.reference_type === 'unknown' && type !== 'unknown' ? ' · Parser suggestion' : '';
   detail.append(element('p', type + hint + ' · ' + lastScan.engine, 'hint type'));
@@ -268,10 +286,18 @@ function renderDetail(ref, index) {
     for (const f of ref.findings) detail.append(element('p', f.message));
     return;
   }
-  if (isBrowser) preview(ref);
+  preview(ref);
   const formatting = element('section', null, 'lane');
   const ops = box.operations.filter(op => !['linked', 'skip'].includes(op.action));
   formatting.append(element('h3', 'Formatting · ' + ops.length));
+  if (isBrowser && !ref.protected && ops.filter(op => op.change).length > 1) {
+    formatting.append(control('Select all proposed edits for this reference', () => {
+      for (const op of ops) if (op.change) op.selected = true;
+      updateSelection();
+      render();
+      byId('current').focus();
+    }, 'link'));
+  }
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
   const verify = element('section', null, 'lane');
@@ -280,7 +306,7 @@ function renderDetail(ref, index) {
     'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
     conflict: 'DOI conflict'};
   verify.append(element('p', extraction.decisions.doi === 'unresolved' ?
-    'DOI requires manual review' : doi[extraction.doi_status], 'hint'));
+    'DOI requires manual review' : extraction.search_status ? 'No DOI printed' : doi[extraction.doi_status], 'hint'));
   for (const task of box.verification) {
     if (task !== 'DOI metadata unavailable') verify.append(element('p', task, 'attention'));
   }
