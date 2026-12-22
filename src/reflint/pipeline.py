@@ -1,4 +1,5 @@
 """Read printed fields, optionally compare GROBID, and verify printed DOIs."""
+import re
 import sqlite3
 import time
 import xml.etree.ElementTree as ET
@@ -88,6 +89,29 @@ def combine(text, reader, model, work):
     return row
 
 
+def valid_work(work):
+    """Reject malformed provider payloads before comparing any of their fields."""
+    if not isinstance(work, dict) or not isinstance(work.get('DOI'), str):
+        return False
+    for field in ('title', 'subtitle', 'container-title'):
+        values = work.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(s, str) for s in values):
+            return False
+    authors = work.get('author', [])
+    if not isinstance(authors, list) or any(not isinstance(a, dict) or
+            not isinstance(a.get('family', ''), str) for a in authors):
+        return False
+    for field in ('issued', 'published', 'published-print', 'published-online', 'approved'):
+        date = work.get(field, {})
+        if not isinstance(date, dict):
+            return False
+        parts = date.get('date-parts', [])
+        if not isinstance(parts, list) or any(not isinstance(p, list) for p in parts):
+            return False
+    return all(work.get(k) is None or isinstance(work[k], (str, int))
+               for k in ('volume', 'issue', 'article-number', 'page', 'type'))
+
+
 def review(texts, engine, cache, online=False, search_titles=False, *, italics=None, doi_titles=None):
     if (not isinstance(engine, str) or engine not in (*PORTS, 'local')
             or not isinstance(texts, list) or not 1 <= len(texts) <= 1000):
@@ -102,9 +126,15 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         raise ValueError('Italics must align with the supplied references.')
     results = []
     pending = {}
+    failures = {}
+    transport_errors = 0
     with ThreadPoolExecutor(max_workers=2) as pool:
-        for text in texts:
+        for index, text in enumerate(texts):
             reader = parse(text)
+            if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]', text):
+                failures[index] = 'Remove invalid control characters and rescan this reference.'
+                results.append((text, reader, None, None))
+                continue
             token = find_doi(text)
             doi = token.identifier if token else None
             if doi and (find_doi(text[token.end:]) or 'fragmented DOI' in reader['notes']
@@ -114,24 +144,45 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 pending[doi] = pool.submit(lookup, doi, cache)
             try:
                 fields = None if engine == 'local' else extract(text, engine)
-            except (OSError, HTTPException, ET.ParseError) as exc:
-                raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
-                                      'or select the local parser.') from exc
+            except (ET.ParseError, HTTPError, ValueError):
+                fields = None
+                failures[index] = 'GROBID could not parse this reference. Check the local reading.'
+            except (OSError, HTTPException):
+                fields = None
+                transport_errors += 1
+                failures[index] = 'GROBID unavailable for this reference. Retry the scan.'
             results.append((text, reader, fields, doi))
-        rows = [combine(text, reader, fields, pending[doi].result() if doi in pending else None)
+        if transport_errors == len(texts):
+            raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
+                                  'or select the local parser.')
+        metadata = {doi: future.result() for doi, future in pending.items()}
+        metadata = {doi: work for doi, work in metadata.items() if valid_work(work)}
+        rows = [combine(text, reader, fields, metadata.get(doi))
                 for text, reader, fields, doi in results]
     if online and search_titles:
         searches = {}
-        for text, row in zip(texts, rows):
+        for index, (text, row) in enumerate(zip(texts, rows)):
+            if index in failures:
+                continue
             title = query_title(row)
             if title and not find_doi(text) and row['decisions']['doi'] == 'no_doi':
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])
-    for (text, _, _, doi), row, observed in zip(results, rows, italics):
-        work = pending[doi].result() if doi in pending else None
+    for index, ((text, _, _, doi), row, observed) in enumerate(zip(results, rows, italics)):
+        work = metadata.get(doi)
+        if index in failures:
+            row['extraction_error'] = failures[index]
+            row['review'].append(failures[index])
         row['lookup_enabled'] = online
         row['review_fields'] = review_fields(text, row, work)
         _, findings, edits = inspect_text(text, observed, doi_titles, reader=row['reader'])
         row['glassbox'] = glassbox(text, row, findings, edits, work)
+        if index in failures:
+            for op in row['glassbox']['operations']:
+                if op['action'] not in ('linked', 'skip'):
+                    op.update(action='review', reason=failures[index], confidence='unrated')
+                    for k in ('change', 'edit', 'replacement'):
+                        op.pop(k, None)
+                    row['glassbox']['formatting_review'] = True
     return rows

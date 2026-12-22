@@ -18,6 +18,23 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_isolate_bad_reference_and_protect_neighbours(self):
+        from xml.etree.ElementTree import ParseError
+        invalid = TEXT.replace('Road', 'Road\x02')
+        broken = TEXT.replace('2024.', '2024,')
+        with patch('reflint.pipeline.extract', side_effect=[FIELDS, ParseError(), FIELDS]):
+            rows = review([TEXT, invalid, broken, TEXT], 'deep', None)
+        self.assertEqual([r['glassbox']['needs_review'] for r in rows], [False, True, True, False])
+        for r in rows[1:3]:
+            self.assertTrue(r['extraction_error'])
+            self.assertFalse(any('change' in op for op in r['glassbox']['operations']))
+
+    def test_malformed_provider_result_is_unavailable(self):
+        with patch('reflint.pipeline.lookup', side_effect=[dict(WORK, author=[None]), WORK]):
+            a, b = review([CITED+'a', CITED], 'local', None, True)
+        self.assertEqual(a['doi_status'], 'unavailable')
+        self.assertEqual(b['doi_status'], 'matched')
+
     def test_uncertain_identity_preserves_title_boundary_warning(self):
         from reflint.review_fields import review_fields
         raw = dict(FIELDS, title='Road safety, IEEE Access', venue=None)
