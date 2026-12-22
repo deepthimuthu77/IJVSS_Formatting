@@ -14,6 +14,7 @@
 <script defer src="/shared/approvals.js"></script>
 <script defer src="/shared/citations.js"></script>
 <script defer src="/shared/library.js"></script>
+<script defer src="/shared/session.js"></script>
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/word/taskpane.js"></script>
 </head>
@@ -72,7 +73,7 @@
   </details>
   </div>
   <section id="review-tools" aria-label="Review workspace" hidden>
-  <div class="reading-progress"><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
+  <div class="reading-progress"><button class="link" id="open-session">Session</button><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
   <div class="view-bar">
     <div class="view-switch" role="group" aria-label="Review view">
       <button id="focus-view" aria-pressed="true" aria-label="Focus view"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6 7h8M6 10h8M6 13h4"/></svg>Focus</button>
@@ -114,6 +115,22 @@
   </div>
 </section>
 </main>
+<dialog id="session-dialog" aria-labelledby="session-heading">
+  <div class="row"><h2 id="session-heading">Review session</h2><button id="close-session" class="link">Close</button></div>
+  <div class="row">Review decisions <button id="undo-review" title="Undo review decision" aria-label="Undo review decision" disabled>↶</button>
+    <button id="redo-review" title="Redo review decision" aria-label="Redo review decision" disabled>↷</button></div>
+  <p class="hint">For changes to the document, use Word Undo or Redo and then rescan.</p>
+  <p>Save progress for this document. The file contains your decisions, DOI preferences and notes. Keep it private.</p>
+  <button id="save-session" class="primary">Save review file</button>
+  <p>To resume, scan the same original with the same settings. Restored edits return as picks for approval in Table.</p>
+  <label for="load-session">Resume from review file</label>
+  <input id="load-session" type="file" accept=".json">
+  <p id="session-status" role="status"></p>
+  <details><summary>Recovery text</summary>
+    <textarea id="session-code" aria-label="Recovery text" spellcheck="false" autocomplete="off" maxlength="8000000"></textarea>
+    <button id="restore-code">Resume from text</button>
+  </details>
+</dialog>
 <dialog id="approval-dialog" aria-labelledby="approval-heading">
   <h2 id="approval-heading">Review batch</h2>
   <p id="approval-note"></p>

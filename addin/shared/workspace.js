@@ -74,6 +74,7 @@ function renderSummary() {
   document.body.classList.toggle('reviewing', Boolean(lastScan));
   summary.replaceChildren();
   if (!lastScan) return;
+  historyButtons();
   showCitationReport();
   const reviewed = lastScan.references.filter(ref => ref.done).length;
   byId('reviewed-meter').max = lastScan.references.length;
@@ -272,6 +273,7 @@ function operationLine(ref, op) {
     input.type = 'checkbox';
     input.checked = Boolean(op.selected);
     input.addEventListener('change', () => {
+      remember();
       clearFeedback();
       picks.delete(op);
       op.selected = input.checked;
@@ -361,7 +363,7 @@ function publicationEvidence(verify, ref) {
     radio.type = 'radio';
     radio.name = 'candidate';
     radio.checked = (ref.preference || '') === value;
-    radio.onchange = () => { ref.preference = value; };
+    radio.onchange = () => { remember(); ref.preference = value; };
     label.append(radio, title);
     return label;
   }
@@ -380,7 +382,9 @@ function publicationEvidence(verify, ref) {
   note.maxLength = 400;
   note.placeholder = 'Reason for this choice (optional)';
   note.setAttribute('aria-label', 'Reason for DOI preference');
-  note.oninput = () => { ref.rationale = note.value; };
+  let editing = false;
+  note.onblur = () => { editing = false; };
+  note.oninput = () => { if (!editing) remember(); editing = true; ref.rationale = note.value; };
   panel.append(group, choice('', 'Leave unresolved'), note);
   verify.append(panel);
 }
@@ -447,6 +451,7 @@ function renderDetail(ref, index) {
   const choices = editable(ref);
   if (isBrowser && choices.length > 1) {
     const toggle = control('', () => {
+      remember();
       clearFeedback();
       const select = choices.some(op => !op.selected);
       for (const op of choices) {
@@ -520,6 +525,7 @@ function renderDetail(ref, index) {
   }
   const footer = element('div', null, 'row footer');
   footer.append(element('span', 'Tracks progress only', 'hint'), control(ref.done ? 'Reopen review' : 'Mark reviewed', () => {
+    remember();
     ref.done = !ref.done;
     const next = ref.done && visible.slice(index + 1).find(r => !r.done);
     renderSummary();

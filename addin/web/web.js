@@ -113,6 +113,7 @@ function updateSelection() {
 }
 
 function bulk(select) {
+  remember();
   clearFeedback();
   for (const ref of lastScan.references) {
     for (const op of editable(ref)) {
@@ -130,7 +131,7 @@ byId('select-minor').onclick = () => bulk(true);
 byId('reset-selection').onclick = () => bulk(false);
 
 byId('restart').onclick = () => {
-  if (reports.some(data => data.references.some(ref => ref.done || selectedOps(ref).length)) &&
+  if (reports.some(data => data.references.some(ref => ref.done || ref.preference || ref.rationale || selectedOps(ref).length || available(ref).some(op => picks.has(op)))) &&
       !confirm('Leave this review? All document selections and review progress will be cleared.')) return;
   setTable(false);
   clearFeedback();

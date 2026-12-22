@@ -43,6 +43,7 @@ function feedback(message, undo) {
   bar.classList.toggle('warning', /^(No edits|Check |Word could)/.test(message));
   bar.replaceChildren(element('span', message));
   if (undo) bar.append(control('Undo approval', () => {
+    remember();
     undo();
     clearFeedback();
     renderSummary();
@@ -98,7 +99,8 @@ function checkState(input, ops) {
   input.indeterminate = n > 0 && n !== ops.length;
 }
 
-function pick(ops, value) {
+function pick(ops, value, record = true) {
+  if (record) remember();
   for (const op of ops) {
     if (value) picks.add(op);
     else picks.delete(op);
@@ -237,6 +239,7 @@ byId('approve-picks').onclick = async () => {
 };
 
 function approveCopy(batch, advance) {
+  remember();
   const ops = batch.flatMap(item => item.ops);
   for (const op of ops) {
     op.selected = true;

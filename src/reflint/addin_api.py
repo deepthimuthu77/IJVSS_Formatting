@@ -212,6 +212,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
+                  '/shared/session.js': ('shared/session.js', 'text/javascript; charset=utf-8'),
                   '/shared/library.js': ('shared/library.js', 'text/javascript; charset=utf-8'),
                   '/shared/citations.js': ('shared/citations.js', 'text/javascript; charset=utf-8'),
                   '/shared/interaction.js': ('shared/interaction.js', 'text/javascript; charset=utf-8'),

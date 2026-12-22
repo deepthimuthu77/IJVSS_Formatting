@@ -572,7 +572,17 @@ async function scanWord(resume) {
     for (const ref of data.references) {
       if (skipped.has(ref.paragraph_index)) ref.protected = 'Could not safely locate or edit this Word text. Check it manually.';
       const old = previous?.references[ref.reference_number - 1];
-      if (resume && old?.done && old.text === ref.text && ref.reference_number !== resume) ref.done = true;
+      if (resume && old?.text === ref.text && old.paragraph_index === ref.paragraph_index) {
+        ref.done = old.done;
+        if (old.preference && ref.extraction?.candidates?.some(c => c.doi === old.preference)) {
+          ref.preference = old.preference;
+          ref.rationale = old.rationale;
+        }
+        for (const op of available(ref)) {
+          if (available(old).some(prev => picks.has(prev) && prev.rule === op.rule &&
+            JSON.stringify(prev.change) === JSON.stringify(op.change))) picks.add(op);
+        }
+      }
     }
     resetView();
     if (resume) {

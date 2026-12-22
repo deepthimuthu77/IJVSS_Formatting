@@ -186,7 +186,7 @@ dd p { margin-top: 6px; }
 .word #scan { min-height: 42px; margin: 0; }
 .word #status:not(:empty) { margin: 9px 0; padding: 8px 10px; font-size: .82rem; }
 .word #status.success { background: #e6f4ef; color: #105b47; }
-.word .reading-progress { display: flex; align-items: center; gap: 12px; margin: 10px 1px; font-size: .79rem; }
+.word .reading-progress { display: flex; align-items: center; gap: 12px; margin: 5px 1px; font-size: .79rem; }
 .word .reading-progress span { flex-shrink: 0; }
 .word #browse { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 36px; color: var(--brand); border-color: #b9b3d9; }
 .word #browse::after { content: "⌄"; font-size: 1.15rem; line-height: 1; }
@@ -201,8 +201,8 @@ dd p { margin-top: 6px; }
 .word .compare .citation { padding: 0; font-size: 1rem; margin: 4px 0 0; line-height: 1.4; }
 .word .caption { font-size: .68rem; }
 .word .operation { padding: 9px; }
-.word .operation button { width: 100%; min-height: 36px; color: var(--brand); border-color: #aaa2d9; }
-.word .lane { padding-top: 11px; margin-top: 8px; }
+.word .operation button { margin-top: 4px; width: 100%; min-height: 36px; color: var(--brand); border-color: #aaa2d9; }
+.word .lane { padding-top: 8px; margin-top: 5px; }
 .word .lane h3 { font-size: .96rem; }
 .word .operation .description { font-size: .9rem; display: block; }
 .word #results { max-height: max(180px, calc(100vh - 200px)); }
@@ -448,3 +448,10 @@ dialog::backdrop { background: #13193462; }
 #library-list { margin-top: 8px; max-height: 230px; overflow: auto; padding-left: 24px; font-size: .89rem; }
 #library-list li { padding: 6px; border-bottom: 1px solid var(--line); }
 #library-list button { display: block; }
+#session-dialog { max-height: 94vh; padding: clamp(14px, 4vw, 24px); }
+#session-dialog h2 { margin-right: auto; }
+#session-status { color: var(--brand); }
+#session-code { margin-bottom: 8px; min-height: 100px; font: .85rem monospace; }
+#undo-review, #redo-review { font-size: 1.22rem; line-height: 1; min-width: 36px; padding: 4px; }
+.word #open-session { min-height: 24px; padding: 0; font-size: .8rem; }
+.word .reading-progress { gap: 8px; }

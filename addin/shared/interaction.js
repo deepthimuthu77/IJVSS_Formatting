@@ -79,7 +79,7 @@ function referenceActions(ref, container) {
       if (safe.length && safe.length < ops.length) {
         add('Pick punctuation only', () => {
           pick(ops, false);
-          pick(safe, true);
+          pick(safe, true, false);
         });
       }
       if (ops.some(op => picks.has(op))) add('Clear row picks', () => pick(ops, false));
