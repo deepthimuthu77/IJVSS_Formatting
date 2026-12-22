@@ -365,3 +365,31 @@ test('context actions stay on screen, restore focus and respect motion preferenc
   await page.getByRole('menuitem', {name: 'Review verification'}).click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'verification-heading');
 });
+
+test('repeat warnings cross extraction batches and keep both entries and manual checks', async t => {
+  const page = await open(t, 1160);
+  await page.goto(url);
+  await page.click('#paste-tab');
+  const refs = Array.from({length: 29}, (_, i) =>
+    'A. Rao. 2024, Road safety in town ' + (i + 1) + ', IEEE Access, 15, 12–23.');
+  refs[26] = refs[1].replace('Road', 'ROAD   ');
+  refs[0] += ' https://doi.org/10.1234/aBc';
+  refs[27] += ' https://doi.org/10.1234/abc';
+  refs[28] += ' https://doi.org/10.1234/abcd';
+  await page.fill('#text', refs.join('\n'));
+  await page.click('#scan');
+  await page.getByText(/Same printed DOI in 2 references/).waitFor();
+  await page.getByText('Compare with reference 28').click();
+  assert.equal(await page.innerText('#current'), 'Reference 28');
+  await page.selectOption('#narrow', 'repeats');
+  await page.click('#table-view');
+  assert.equal(await page.locator('#edit-rows tr').count(), 4);
+  assert.equal(await page.getByText(/Same reference text · Ref/).count(), 2);
+  await page.click('#pick-filtered');
+  await page.click('#confirm-picks');
+  await page.click('#approve-picks');
+  assert.equal(await page.locator('#edit-rows tr').count(), 4);
+  assert.equal(await page.innerText('#reviewed-count'), '0 of 29 reviewed');
+  await page.selectOption('#narrow', 'all');
+  assert.match(await page.innerText('#queue-count'), /of 29/);
+});

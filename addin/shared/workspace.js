@@ -55,6 +55,8 @@ function resetView() {
   byId('query').value = '';
   const options = [['all', 'All fields'], ['open', 'Not reviewed'], ['high', 'High confidence edits'],
     ['error', 'Errors'], ['warning', 'Warnings'], ['clear', 'No findings']];
+  const repeated = lastScan.references.filter(r => r.repeat).length;
+  if (repeated) options.push(['repeats', 'Possible duplicates (' + repeated + ')']);
   if (isBrowser) options.push(['selected', 'Selected changes']);
   for (const [key, label] of Object.entries(fieldLabels)) {
     if (lastScan.references.some(ref => matchesFilter(ref, 'field-' + key))) {
@@ -148,7 +150,7 @@ function render() {
     const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
     const label = ref.done ? 'Reviewed' : ref.protected ? 'Read only' :
       ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
-      box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
+      ref.repeat ? 'Possible duplicate' : box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
     meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : label === 'Changes' ? 'actionable' : 'attention'));
     select.append(meta, element('span', title, 'ref-title'));
     li.append(select);
@@ -413,10 +415,25 @@ function renderDetail(ref, index) {
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
   const verify = element('section', null, 'lane');
-  const verifyHeading = element('h3', 'Verification · ' + box.verification.length);
+  const verifyHeading = element('h3', 'Verification · ' + (box.verification.length + Number(Boolean(ref.repeat))));
   verifyHeading.id = 'verification-heading';
   verifyHeading.tabIndex = -1;
   verify.append(verifyHeading);
+  if (ref.repeat) {
+    const {reason, count, next} = ref.repeat;
+    const warning = element('p', reason + ' in ' + count +
+      ' references. Check for a duplicate or a copied identifier. ', 'attention');
+    warning.append(control('Compare with reference ' + next, () => {
+      if (!visible.some(r => r.reference_number === next)) {
+        resetView();
+        byId('narrow').value = 'repeats';
+        renderSummary();
+        render();
+      }
+      openReference(visible.findIndex(r => r.reference_number === next));
+    }, 'link'));
+    verify.append(warning);
+  }
   const doi = {matched: 'DOI matched', unavailable: extraction.lookup_enabled ? 'DOI metadata unavailable' :
     'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
     conflict: 'DOI conflict'};

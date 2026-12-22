@@ -49,6 +49,16 @@ The primary action covers the displayed number of remaining eligible edits.
 Individual controls let you accept just one. Word navigates to the matching
 text when the location is unique and otherwise selects the paragraph.
 
+The three-dot menu jumps to the next edit, verification or field evidence.
+Hover or focus an edit to highlight its location. Reduced motion turns off
+animated navigation and pointer effects.
+
+**Possible duplicates** appears in the field filter when references share a
+printed DOI or repeat the same text after case and whitespace normalization.
+Open Verification to jump to the related reference. The jump switches to the
+duplicates filter if the other reference was hidden. A repeated DOI may be
+a copied identifier. RefLint keeps both entries and leaves the check open.
+
 **Table** compares originals with all eligible proposals. Expand a row for
 individual edits. Pick a page or all filtered results across pages. Hidden
 rows remain picked but are excluded from confirmation. **Review batch**

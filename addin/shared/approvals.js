@@ -178,13 +178,14 @@ function renderTable(rows) {
       }
       decisions.append(detail);
     }
+    if (ref.repeat) decisions.append(element('small', ref.repeat.reason + ' · Ref. ' + ref.repeat.next, 'attention'));
     const approved = editable(ref).length - ops.length;
     if (approved) decisions.append(element('small', approved + ' approved', 'ok'));
     if (ref.protected || ref.extractionFailed || ref.extraction?.extraction_error) {
       decisions.append(element('small', ref.protected ? 'Protected' : 'Incomplete', 'attention'));
     } else if (pending || box?.operations.some(op => op.action === 'review' || (op.action === 'approve' && !op.change))) {
       decisions.append(element('small', pending ? 'Verify · ' + pending : 'Manual check', 'attention'));
-    } else if (!ops.length && !approved) decisions.append(element('small', 'Clear', 'ok'));
+    } else if (!ops.length && !approved && !ref.repeat) decisions.append(element('small', 'Clear', 'ok'));
     tr.append(col, name, before, after, decisions);
     body.append(tr);
   }
@@ -269,7 +270,7 @@ function focusReference(ref) {
 
 function nextPending(ref) {
   const i = visible.indexOf(ref);
-  return visible.slice(i + 1).find(item => !item.done && (available(item).length ||
+  return visible.slice(i + 1).find(item => !item.done && (item.repeat || available(item).length ||
     item.extraction?.glassbox?.verification.length || item.extraction?.glassbox?.operations.some(op => op.action === 'review')));
 }
 

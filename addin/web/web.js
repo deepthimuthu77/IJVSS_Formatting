@@ -234,7 +234,7 @@ byId('report').onclick = () => {
     latestExport: lastScan.exportReport,
     searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
       number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
-      protected: ref.protected, extraction: ref.extraction
+      protected: ref.protected, repeat: ref.repeat, extraction: ref.extraction
     }))};
   save(new Blob([JSON.stringify(data, (k, v) => k === 'receipt' ? undefined : v, 2)],
     {type: 'application/json'}), stem(lastScan) + '-report.json');
@@ -283,7 +283,7 @@ async function verifyCopy(data, file, name, text, onValidated) {
       source: op.source, confidence: op.confidence})));
   const remaining = copy.references.filter(ref => matchesFilter(ref, 'action') ||
     matchesFilter(ref, 'changes')).map(ref => ({reference: ref.reference_number,
-      text: ref.text, checks: ref.extraction.glassbox}));
+      text: ref.text, repeat: ref.repeat, checks: ref.extraction.glassbox}));
   data.rescan = {...copy, name, file};
   data.exportReport = {name, applied, remaining};
   byId('inspect-copy').hidden = false;

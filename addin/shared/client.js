@@ -51,7 +51,34 @@ async function readReply(response) {
   return payload;
 }
 
+// Compare within a single manuscript, after all extraction batches have arrived.
+// A repeated identifier may be a citation mistake. Never merge or remove entries.
+function flagRepeats(refs) {
+  const groups = new Map();
+  for (const ref of refs) {
+    delete ref.repeat;
+    const printed = ref.text.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    const doi = ref.extraction?.fields?.doi;
+    const id = typeof doi === 'string' ? doi.trim().toLowerCase() : '';
+    const byDoi = /^10\.\d{4,9}\/\S+$/.test(id) && printed.includes(id);
+    if (!printed) continue;
+    const key = byDoi ? 'doi:' + id : 'text:' + printed;
+    if (!groups.has(key)) groups.set(key, {byDoi, members: []});
+    groups.get(key).members.push(ref);
+  }
+  for (const {byDoi, members} of groups.values()) {
+    if (members.length < 2) continue;
+    members.forEach((ref, i) => {
+      ref.repeat = {reason: byDoi ? 'Same printed DOI' : 'Same reference text',
+        next: members[(i + 1) % members.length].reference_number, count: members.length};
+    });
+  }
+}
+
 function matchesFilter(ref, category) {
+  if (category === 'repeats') return Boolean(ref.repeat);
+  if (ref.repeat && ['manual', 'verification', 'action'].includes(category)) return true;
+  if (ref.repeat && category === 'clear') return false;
   if (category === 'done') return Boolean(ref.done);
   if (category === 'open') return !ref.done;
   if (category === 'selected') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.selected));
@@ -176,4 +203,5 @@ async function extractReferences(data, paragraphs = [], controller = null) {
       }
     });
   }
+  flagRepeats(data.references);
 }
