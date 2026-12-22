@@ -18,6 +18,14 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_accented_surnames_need_complete_evidence(self):
+        work = dict(WORK, author=[{'family': 'R\u00e1o'}])
+        result = reconcile(CITED, FIELDS, work)
+        self.assertFalse(result['review'])
+        self.assertEqual(result['fields']['authors'], ['Rao'])
+        self.assertFalse(reconcile(CITED, result['fields'], work)['review'])
+        self.assertTrue(reconcile(CITED, FIELDS, dict(work, page='11-22'))['review'])
+
     def test_journal_alias_requires_support(self):
         text = CITED.replace('IEEE Access', 'J. Wind Engg.')
         fields = dict(FIELDS, venue='J. Wind Engg.')

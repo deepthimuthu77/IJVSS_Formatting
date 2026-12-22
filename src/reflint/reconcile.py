@@ -55,6 +55,11 @@ TAIL = re.compile(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,; /]+'
                   r'(?P<pages>\d+\s*[-\u2013]\s*\d+)(?:\s*/\s*\d{4})?\.?$')
 
 
+def folded(value):
+    return ''.join(c for c in unicodedata.normalize('NFD', key(value))
+                   if not unicodedata.combining(c))
+
+
 def journal_alias(printed, published):
     """Compare whole tokens, retaining series letters and subject qualifiers."""
     aliases = {'j': 'journal', 'engg': 'engineering', 'int': 'international',
@@ -128,6 +133,10 @@ def reconcile(text, extracted, work=None):
         present = len(title) >= 8 and key(body).count(title) == 1
         similarity = SequenceMatcher(None, title, key(fields.get('title'))).ratio()
         author_match = ordered_names(authors, body)
+        printed_names = fields.get('authors') or []
+        equivalent_names = (bool(authors) and list(map(folded, authors)) == list(map(folded, printed_names))
+                            and author_prefix(body, printed_names) and journal_evidence(body, fields, work))
+        author_match = author_match or equivalent_names
         year_match = pub_year and str(pub_year) in YEAR.findall(body)
         if (work.get('DOI') or '').casefold() != doi.casefold():
             status = 'conflict'
@@ -143,7 +152,7 @@ def reconcile(text, extracted, work=None):
             status = 'matched'
             if key(fields.get('title')) != title:
                 fields['title'] = published
-            if list(map(key, fields.get('authors') or [])) != list(map(key, authors)):
+            if not equivalent_names and list(map(key, printed_names)) != list(map(key, authors)):
                 if author_prefix(body, authors):
                     fields['authors'] = authors
                 else:
