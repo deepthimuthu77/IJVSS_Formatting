@@ -101,7 +101,15 @@ unless you also enable title search. That option sends eligible extracted
 titles, including those of otherwise clean references, to Crossref and caches the results locally. RefLint checks the returned
 authors, dates and publication details before clearing a warning. A unique corroborated candidate can be approved as an HTTPS link.
 The scan itself leaves the document unchanged.
-The separate **Find and verify DOIs** action can search by title or citation.
+The separate Word action **Find and verify DOIs** uses the same verification
+and edit planner with the local parser. It queries printed DOIs or extracted
+titles and never falls back to sending the entire citation.
+For missing identifiers the candidate must be unique and agree on title,
+author surnames and year. Supporting evidence depends on the source.
+Journal articles require the venue and printed numeric details. Books need
+a matching ISBN, conferences need the event name and place, and theses need
+the institution listed as the dissertation publisher. Insufficient evidence
+keeps the DOI out of the copy.
 An identity match does not certify IJVSS formatting or resolve every field.
 After extraction, select a field in the review toolbar to inspect its extracted
 value alongside available Crossref evidence. A reference can appear in several

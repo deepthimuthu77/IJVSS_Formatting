@@ -98,16 +98,19 @@ test('Word pane uses the same checks and targets one verified run', async t => {
     const ref = {text: 'A. Rao. 2024, Road safety, IEEE Access, 12, 10–20.'};
     const italic = {italic: false};
     const range = {
+      font: italic,
+      insertText(text) { ref.text += text; return this; },
+      set hyperlink(value) { window.testLink = value; },
       getOoxml: () => ({value: xml}),
       getTextRanges: () => ({load() {}, items: [{text: ref.text, font: italic}]}),
       search: text => ({load() {}, items: [{
         text, font: italic, getOoxml: () => ({value: xml}),
-        insertText(value) { ref.text = ref.text.replace(text, value); }
+        insertText(value) { ref.text = ref.text.replace(text, value); return this; }
       }]})
     };
     ref.getRange = () => range;
     const paragraphs = {load() {}, items: [{text: 'References'}, ref]};
-    window.Word = {InsertLocation: {replace: 'replace'},
+    window.Word = {InsertLocation: {replace: 'replace', end: 'end'},
       run: callback => callback({document: {body: {paragraphs}}, sync: async () => {}})};
   });
   await page.goto(url + '/taskpane.html');
@@ -120,4 +123,15 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await page.getByText('Apply formatting').click();
   await page.waitForSelector('.citation em');
   assert.equal(await page.evaluate(() => safeWordContent('<bad/>', true)), false);
+  const doi = 'https://doi.org/10.1234/road';
+  await page.route('**/proposals', async route => {
+    const [ref] = route.request().postDataJSON().references;
+    await route.fulfill({json: {proposals: [{...ref, status: 'proposed', reference_text: ref.text,
+      before: '', after: ' ' + doi, url: doi, reason: 'Synthetic test'}]}});
+  });
+  await page.getByText('DOI corrections', {exact: true}).click();
+  await page.click('#lookup-dois');
+  await page.getByText('Apply DOI correction').click();
+  await page.waitForFunction(id => document.querySelector('.citation')?.textContent.endsWith(id), doi);
+  assert.equal(await page.evaluate(() => window.testLink), doi);
 });

@@ -107,37 +107,29 @@ def verify(parsed, connection, fetch=urlopen, stats=None, refresh=False):
             candidates = [work]
         else:
             title = fields.get('title', {}).get('text')
-            # Prefer the parsed title, but fall back to Crossref's simple
-            # bibliographic text query for incomplete or unusual references.
-            query = title or parsed.get('text', '')
+            query = title or ''
             query = re.sub(r'https?://\S+|\b10\.\d{4,9}/\S+', '', query).strip()
             if not query:
-                result['reasons'].append('No searchable bibliographic text')
+                result['reasons'].append('No searchable title')
                 return result
-            query_kind = 'title' if title else 'bibliographic'
             params = urlencode({'query.bibliographic': query, 'rows': 5})
-            response = cached_request(connection, query_kind+':'+normal(query),
+            response = cached_request(connection, 'title:'+normal(query),
                                       API+'?'+params, fetch, stats, refresh)
             candidates = response.get('items', [])
     except (HTTPError, URLError, TimeoutError, ValueError, KeyError) as error:
         result['reasons'].append('Crossref lookup unavailable: '+type(error).__name__)
         return result
-    def score_candidate(work):
-        if not fields.get('title') and parsed.get('text'):
-            # Simple-text fallback: require a matching year and a usable DOI;
-            # the full citation was already sent to Crossref for ranking.
-            year = fields.get('year', {}).get('text')
-            return (1.0, [] if not year or work_year(work) in (None, int(year))
-                    else ['Publication year differs'])
-        return evaluate(parsed, work)
-    scored = sorted(((score_candidate(work), work) for work in candidates),
+    scored = sorted(((evaluate(parsed, work), work) for work in candidates),
                     key=lambda pair: pair[0][0], reverse=True)
     if not scored:
         result['reasons'].append('No Crossref candidate found')
         return result
     (score, reasons), work = scored[0]
     result['reasons'].extend(reasons)
-    if score < .95 or any('year' in reason.lower() for reason in reasons):
+    if score < .95 or reasons:
+        return result
+    if not supplied and (not fields.get('year') or not fields.get('authors') or not work.get('author')):
+        result['reasons'].append('Missing year or author evidence')
         return result
     if not supplied and len(scored)>1 and score-scored[1][0][0]<.05:
         result['reasons'].append('Multiple close DOI candidates')

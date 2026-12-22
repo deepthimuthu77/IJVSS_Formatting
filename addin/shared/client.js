@@ -134,6 +134,7 @@ async function extractReferences(data, paragraphs = [], controller = null) {
     if (payload.results.length !== batch.length) throw new Error('Incomplete extraction. Rescan the references.');
     batch.forEach((ref, index) => {
       const paragraph = paragraphs[ref.paragraph_index];
+      if (paragraph?.links) ref.links = paragraph.links;
       if (paragraph?.italics) {
         const leading = Array.from(paragraph.text).length - Array.from(paragraph.text.trimStart()).length;
         ref.italics = paragraph.italics.slice(leading, leading + Array.from(ref.text).length);

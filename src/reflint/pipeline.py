@@ -186,7 +186,10 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             title = query_title(row)
             if find_doi(text) or row['decisions']['doi'] != 'no_doi':
                 continue
-            if title and key(title) in key(text) and row['decisions']['title'] != 'unresolved':
+            layout = row['layout']
+            isbn_book = (layout['kind'] == 'book' and layout['fields'].get('isbn')
+                         and title == layout['fields']['title'])
+            if title and key(title) in key(text) and (row['decisions']['title'] != 'unresolved' or isbn_book):
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])

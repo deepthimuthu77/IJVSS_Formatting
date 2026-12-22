@@ -55,7 +55,7 @@ class CrossrefTests(unittest.TestCase):
         finally:
             db.close()
 
-    def test_simple_bibliographic_query_fallback(self):
+    def test_unparsed_title_never_sends_the_citation_or_verifies_by_year_alone(self):
         text = 'A. Rao. 2024. Road safety, Unknown Journal, 16, 10-20.'
         parsed = parse_reference(text, [False]*len(text))
         db = sqlite3.connect(':memory:')
@@ -68,9 +68,9 @@ class CrossrefTests(unittest.TestCase):
             }]}}).encode())
         try:
             result = verify(parsed, db, fetch)
-            self.assertTrue(calls)
-            self.assertIn('query.bibliographic=', calls[0])
-            self.assertEqual(result['status'], 'verified')
+            self.assertFalse(calls)
+            self.assertEqual(result['status'], 'review')
+            self.assertIsNone(result['doi'])
         finally:
             db.close()
 

@@ -150,7 +150,7 @@ function renderProposals(items) {
         let applied = false;
         try {
           if (canMarkup && hasMarkup()) await clearReviewMarkup();
-          await applyCorrection({...proposal, url: proposal.after.trim().replace(/^\.\s+/, '')});
+          await applyCorrection(proposal);
           lookupStatus.textContent = `Applied DOI correction to reference ${proposal.reference_number}. Verifying…`;
           card.remove();
           lastScan = null; updateActions();
@@ -176,7 +176,7 @@ lookupButton?.addEventListener('click', async () => {
     const response = await fetch(`${window.REFLINT_API_BASE || ''}/proposals`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({references: lastScan.references.map(ref => ({
-        text: ref.text, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
+        text: ref.text, links: ref.links, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
         extraction: {doi_status: ref.extraction?.doi_status, review: ref.extraction?.review}
       }))}), signal: AbortSignal.timeout(180000)
     });

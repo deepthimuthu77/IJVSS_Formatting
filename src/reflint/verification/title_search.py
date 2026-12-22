@@ -23,7 +23,8 @@ def query_title(row):
 def search(title, cache):
     params = urlencode({'query.bibliographic': title, 'rows': 5,
                         'select': 'DOI,title,subtitle,author,container-title,issued,published,'
-                                  'published-print,published-online,volume,issue,page,type,article-number'})
+                                  'published-print,published-online,volume,issue,page,type,article-number,'
+                                  'ISBN,event,publisher'})
     try:
         with closing(sqlite3.connect(cache, timeout=15)) as db:
             response = cached_request(db, 'candidate:' + title, API + '?' + params)
@@ -82,6 +83,36 @@ def supported(text, fields, work):
     return bool(suffix and key(body[:suffix.start()]) == key(fields['title']) + key(venue))
 
 
+def supported_source(text, row, work):
+    layout = row.get('layout', {})
+    kind = layout.get('kind')
+    fields = row['fields']
+    if kind not in ('book', 'conference', 'thesis'):
+        return supported(text, fields, work)
+    printed = layout['fields']
+    if (key(printed['title']) != key(fields['title']) or printed['year'] != fields['year']
+            or text.count(fields['year']) != 1 or not surname_evidence(printed['authors'], fields['authors'])):
+        return False
+    if kind == 'book':
+        if work.get('type') not in ('book', 'monograph', 'edited-book') or not printed.get('isbn'):
+            return False
+        isbn = re.split(r'ISBN(?:-1[03])?', printed['isbn'], flags=re.I)[-1]
+        supplied = re.sub(r'[\s:-]', '', isbn.upper())
+        choices = work.get('ISBN', [])
+        if (not isinstance(choices, list) or not re.fullmatch(r'\d{9}[\dX]|\d{13}', supplied)
+                or not any(re.sub(r'[\s-]', '', v.upper()) == supplied for v in choices)):
+            return False
+        return all(printed[k] == str(work.get(k)) for k in ('volume', 'issue') if k in printed)
+    if kind == 'thesis':
+        return (work.get('type') == 'dissertation' and bool(key(printed['institution']))
+                and key(printed['institution']) == key(work.get('publisher')))
+    event = work.get('event') or {}
+    name = re.sub(r'^(?:Proc\.|Proceedings(?: of(?: the)?)?)\s+', '',
+                  printed['conference'], flags=re.I)
+    return (work.get('type') == 'proceedings-article' and bool(key(name)) and bool(key(printed['place']))
+            and key(event.get('name')) == key(name) and key(event.get('location')) == key(printed['place']))
+
+
 def assess(text, row, candidates):
     if not isinstance(candidates, list):
         row['search_status'] = 'unavailable'
@@ -97,7 +128,7 @@ def assess(text, row, candidates):
         return
     row['search_status'] = 'candidate'
     try:
-        verified = supported(text, fields, matches[0])
+        verified = supported_source(text, row, matches[0])
     except (TypeError, AttributeError, IndexError):
         row['search_status'] = 'unavailable'
         return

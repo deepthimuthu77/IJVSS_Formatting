@@ -346,7 +346,7 @@ class Plan:
                     ['doi'],
                     replacement=(' ' if stopped else '. ') + url,
                     url=url,
-                    source='Crossref title, authors, year, venue and locator',
+                    source='Crossref title, authors, year and publication details',
                 )
             return
         if not token or not token.identifier or self.row['doi_status'] != 'matched':
