@@ -91,4 +91,5 @@ def review_fields(text, row, work):
         targets.discard('issue')
     return [{'field': name, 'value': fields.get(name), 'crossref': provider.get(name)}
             for name in ('doi', 'authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages', 'source')
-            if name in targets]
+            if name in targets and row.get('applicability', {}).get(name) not in (
+                'optional', 'not_applicable')]

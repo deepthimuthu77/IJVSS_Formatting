@@ -61,6 +61,14 @@ def confirmed_structure(body, row, work):
     fields, states = row['fields'], row['decisions']
     if states.get('source') == 'printed':
         return True
+    if (work and row['doi_status'] == 'matched'
+            and work.get('type') in ('book-chapter', 'proceedings-article')
+            and row['applicability']['volume'] == 'not_applicable'
+            and states['venue'] in ('matched', 'equivalent')):
+        pages = fields.get('pages') or ''
+        interval = re.fullmatch(r'(\d+)[-\u2013](\d+)', pages)
+        return bool(interval and int(interval[1]) < int(interval[2])
+                    and pages == work.get('page') and body.rstrip('.').endswith(', ' + pages))
     if (not work or work.get('type') != 'journal-article' or row['doi_status'] != 'matched'
             or states['venue'] not in ('matched', 'equivalent')):
         return False

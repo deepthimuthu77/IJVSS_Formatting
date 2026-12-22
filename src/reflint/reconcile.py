@@ -489,6 +489,35 @@ def source_check(body, fields):
     return '' if printed_source(body, fields) else source_warning(body)
 
 
+def applicability(body, fields, decisions, work):
+    """Only treat an empty field as optional with positive structural evidence."""
+    kind = decisions.get('source_type')
+    if decisions['doi'] == 'matched' and work:
+        kind = work.get('type')
+    numbered = re.search(r'\b(?:vol(?:ume)?|issue|no)\.?\s*\d|\d\s*[(\[]', body, re.I)
+    status = {}
+    for name in ('authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages', 'doi'):
+        if fields.get(name):
+            status[name] = 'present'
+        elif name == 'doi' and decisions['doi'] == 'no_doi':
+            status[name] = 'optional'
+        elif name == 'issue' and decisions[name] == 'omitted':
+            status[name] = 'optional'
+        elif decisions.get('source_type') in ('patent', 'report', 'thesis', 'book') and name in (
+                'volume', 'issue', 'pages'):
+            status[name] = 'not_applicable'
+        elif (kind in ('conference', 'book-chapter', 'proceedings-article')
+              and name in ('volume', 'issue') and not numbered and not (work or {}).get(name)):
+            status[name] = 'not_applicable'
+        elif name in ('authors', 'year', 'title'):
+            status[name] = 'missing_required'
+        elif decisions.get(name) == 'unresolved':
+            status[name] = 'unresolved'
+        else:
+            status[name] = 'unknown'
+    return status
+
+
 def reconcile(text, extracted, work=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
@@ -576,4 +605,5 @@ def reconcile(text, extracted, work=None):
             for name in names:
                 decisions[name] = 'unresolved'
     return {'fields': fields, 'doi_status': status, 'review': reasons, 'decisions': decisions,
+            'applicability': applicability(body, fields, decisions, work),
             'recovered_fields': [k for k, v in fields.items() if extracted.get(k) != v]}

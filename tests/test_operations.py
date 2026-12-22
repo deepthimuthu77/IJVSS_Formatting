@@ -25,6 +25,18 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_chapter_does_not_need_a_journal_volume(self):
+        text = CITED.replace('12, ', '')
+        fields = dict(FIELDS, volume=None)
+        work = dict(WORK, type='book-chapter', volume=None, issue=None)
+        row = run_check(text, fields, work)
+        self.assertEqual(row['applicability']['volume'], 'not_applicable')
+        self.assertFalse(row['glassbox']['needs_review'])
+        self.assertTrue(run_check(text, fields, dict(work, page='45-54'))['glassbox']['needs_review'])
+        self.assertTrue(run_check(text, fields, WORK)['glassbox']['needs_review'])
+        missing = run_check(TEXT.replace('2024. ', ''), dict(FIELDS, year=None))
+        self.assertEqual(missing['applicability']['year'], 'missing_required')
+
     def test_recognized_sources_do_not_require_journal_fields(self):
         fields = dict(FIELDS, venue=None, volume=None, pages=None)
         for suffix, kind in [('Academic Press.', 'book'), ('US Patent No. 1234567.', 'patent'),
