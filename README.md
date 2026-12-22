@@ -93,6 +93,13 @@ After extraction, select a field in the review toolbar to inspect its extracted
 value alongside available Crossref evidence. A reference can appear in several
 filters. These checks leave the original warnings and the manuscript intact.
 
+The extraction API returns a `decisions` map alongside the extracted fields.
+It records what matched Crossref, what is equivalent, what was only observed
+in print and what remains unresolved. For example, a journal abbreviation can
+be equivalent even when the page range disagrees. An issue omitted in print
+stays omitted. DOI identity, source formatting and editorial approval remain
+separate checks. An identity conflict always stays in review.
+
 ## Local web interface
 
 The web interface will provide the same workflow without Word:

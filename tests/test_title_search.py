@@ -4,9 +4,9 @@ from unittest.mock import patch
 from reflint.pipeline import review
 
 
-TEXT = 'A. Rao. 2024. Road safety in winter, Traffic, 12(2):45-53.'
+TEXT = 'A. Rao. 2024. Road safety in winter, Traffic, 45-53.'
 FIELDS = dict(authors=['Rao'], year='2024', title='Road safety in winter',
-              venue='Traffic', volume='12', issue='2', pages='45-53')
+              venue='Traffic', volume=None, issue=None, pages='45-53')
 WORK = {'DOI': '10.1234/example', 'title': [FIELDS['title']], 'author': [{'family': 'Rao'}],
         'issued': {'date-parts': [[2024]]}, 'container-title': ['Traffic'], 'volume': '12',
         'issue': '2', 'page': '45-53', 'type': 'journal-article'}

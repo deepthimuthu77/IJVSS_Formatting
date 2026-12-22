@@ -18,6 +18,20 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_uncertain_identity_preserves_title_boundary_warning(self):
+        from reflint.review_fields import review_fields
+        raw = dict(FIELDS, title='Road safety, IEEE Access', venue=None)
+        work = dict(WORK, issued={'date-parts': [[2023]]})
+        result = reconcile(CITED, raw, work)
+        self.assertEqual(result['doi_status'], 'uncertain')
+        targets = {entry['field'] for entry in review_fields(CITED, result, work)}
+        self.assertTrue({'title', 'venue', 'year'} <= targets)
+
+    def test_local_numeric_boundaries(self):
+        self.assertFalse(reconcile(TEXT.replace('), ', '):'), FIELDS)['review'])
+        descending = reconcile(TEXT.replace('45-53', '53-45'), dict(FIELDS, pages='53-45'))
+        self.assertIn('Check pages', descending['review'])
+
     @patch('reflint.pipeline.lookup', return_value=WORK)
     @patch('reflint.pipeline.extract', return_value=FIELDS)
     def test_field_review_is_read_only(self, extract, lookup):
@@ -204,8 +218,38 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(result['review'])
         self.assertEqual(result['fields']['venue'], fields['venue'])
         self.assertFalse(reconcile(text, result['fields'], work)['review'])
-        for other in (dict(work, volume='14'), dict(work, **{'container-title': ['Journal of Wind Energy']})):
-            self.assertIn('Check publication venue', reconcile(text, fields, other)['review'])
+        other = dict(work, **{'container-title': ['Journal of Wind Energy']})
+        self.assertIn('Check publication venue', reconcile(text, fields, other)['review'])
+        conflict = reconcile(text, fields, dict(work, volume='14'))
+        self.assertEqual(conflict['review'], ['Check volume'])
+        self.assertEqual(conflict['decisions']['venue'], 'equivalent')
+
+    def test_separate_identity_and_pagination(self):
+        text = CITED.replace('A. Rao', 'A.V. Rao')
+        work = dict(WORK, author=[{'family': 'Venkata Rao'}], page='45-54')
+        result = reconcile(text, FIELDS, work)
+        self.assertEqual(result['doi_status'], 'matched')
+        self.assertEqual(result['decisions']['authors'], 'equivalent')
+        self.assertEqual(result['review'], ['Check pages'])
+        self.assertEqual(result['fields']['pages'], '45-53')
+        self.assertEqual(reconcile(text, result['fields'], work)['review'], result['review'])
+
+    def test_issue_recovery_does_not_require_venue(self):
+        work = dict(WORK, **{'container-title': ['Other Journal']})
+        result = reconcile(CITED, dict(FIELDS, issue=None, venue=None), work)
+        self.assertEqual(result['fields']['issue'], '2')
+        self.assertEqual(result['review'], ['Check publication venue'])
+
+    def test_missing_issue_is_not_a_conflict_with_another_field(self):
+        row = reconcile(CITED.replace('12(2)', '12'), dict(FIELDS, issue=None), dict(WORK, page='1-3'))
+        self.assertEqual(row['review'], ['Check pages'])
+        self.assertEqual(row['decisions']['issue'], 'omitted')
+
+    def test_article_number_is_independent_of_venue(self):
+        work = dict(WORK, page=None, **{'article-number': '00123', 'container-title': ['Other']})
+        row = reconcile(CITED.replace('45-53', '00123'), dict(FIELDS, pages='123'), work)
+        self.assertEqual(row['fields']['article_number'], '00123')
+        self.assertEqual(row['review'], ['Check publication venue'])
 
     def test_tei(self):
         xml = """<biblStruct xmlns="urn:tei"><analytic><title>Road safety</title>

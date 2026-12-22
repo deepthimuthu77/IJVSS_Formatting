@@ -122,6 +122,35 @@ JOURNAL_NAMES = {
 }
 
 
+def expanded_venue(printed, published):
+    """Match every content word in order, including part and series labels."""
+    forms = {
+        'journal': 'j', 'international': 'int', 'engineering': 'engg', 'science': 'sci',
+        'sciences': 'sci', 'technology': 'tech', 'materials': 'mat', 'transactions': 'trans',
+        'research': 'res', 'composites': 'compos', 'chemistry': 'chem',
+        'mechanical': 'mech', 'dynamics': 'dyn', 'university': 'univ',
+        'proceedings': 'proc', 'conference': 'conf', 'systems': 'syst',
+        'vehicle': 'veh', 'polymer': 'polym', 'polymers': 'polym',
+        'environment': 'environ', 'natural': 'nat', 'applications': 'appl',
+        'society': 'soc', 'manufacturing': 'mfg', 'electronics': 'elect',
+        'mathematics': 'math', 'structures': 'struct', 'advances': 'adv',
+    }
+    words = re.findall(r'\w+', html.unescape(published).casefold())
+    remaining = {key(printed)}
+    if not key(printed) or len(words) < 2 or len(words) > 60:
+        return False
+    for word in words:
+        alternatives = {word}
+        if word in forms:
+            alternatives.add(forms[word])
+        if word in ('of', 'the', 'and'):
+            alternatives.add('')
+        remaining = {s[len(a):] for s in remaining for a in alternatives if s.startswith(a)}
+        if not remaining:
+            return False
+    return '' in remaining
+
+
 def journal_alias(printed, published):
     """Compare whole tokens, retaining series letters and subject qualifiers."""
     aliases = {'j': 'journal', 'engg': 'engineering', 'int': 'international',
@@ -143,6 +172,8 @@ def journal_alias(printed, published):
     for i, token in enumerate(left):
         if token == 'j' and right[i:i + 2] == ['journal', 'of'] and left[i + 1:i + 2] != ['of']:
             left.insert(i + 1, 'of')
+    if expanded_venue(printed, published):
+        return True
     return len(left) == len(right) >= 2 and all(
         a == b or aliases.get(a) == b for a, b in zip(left, right))
 
@@ -152,35 +183,202 @@ def volume_equivalent(left, right):
             and left.lstrip('0') == right.lstrip('0'))
 
 
-def journal_evidence(body, fields, work):
-    tail = TAIL.search(body)
-    if not tail and work.get('article-number'):
-        tail = re.search(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,;]\s*'
-                         r'(?P<pages>\d+)\.?$', body)
-    if not tail or work.get('type') != 'journal-article':
-        return False
-    if not author_prefix(body, fields.get('authors') or []):
-        return False
-    prefix = ''.join(key(fields.get(k)) for k in ('year', 'title', 'venue'))
-    if not fields.get('venue') or not key(body[:tail.start()]).endswith(prefix):
-        return False
-    for k in ('volume', 'issue', 'pages'):
-        expected = str(work.get('page' if k == 'pages' else k) or '')
-        if k == 'pages' and tail[k].isdigit():
-            expected = str(work.get('article-number') or '')
-        if k == 'volume' and tail[k] == fields.get(k) and volume_equivalent(expected, tail[k]):
-            continue
-        if k == 'pages' and not expected and not work.get('article-number'):
-            span = re.fullmatch(r'([0-9]{1,7})[-\u2013]([0-9]{1,7})', tail[k])
-            if (span and int(span[1]) < int(span[2]) and fields.get(k) == tail[k]
-                    and work.get('issue') and tail['issue'] and work.get('volume')):
-                continue
-        if k == 'issue' and not tail[k] and not fields.get(k):
-            continue  # IJVSS omits an unprinted issue.
-        if not (expected.replace('\u2013', '-') == (tail[k] or '').replace('\u2013', '-')
-                == (fields.get(k) or '').replace('\u2013', '-')):
-            return False
-    return True
+def title_check(body, fields, work):
+    published = html.unescape((work.get('title') or [''])[0])
+    plain = re.sub(r'</?(?:i|b|em|strong|italic|bold|sub|sup)>', '', published, flags=re.I)
+    subtitle = html.unescape((work.get('subtitle') or [''])[0])
+    if subtitle and not key(plain).endswith(key(subtitle)):
+        plain += ': ' + subtitle
+    printed = fields.get('title') or ''
+    if (len(key(printed)) >= 15 and title_words(printed) == title_words(plain)
+            and key(body).count(key(printed)) == 1):
+        return printed, 'equivalent' if printed != plain else 'matched'
+    if (':' in printed and key(plain) and key(printed).startswith(key(plain)) and key(printed) != key(plain)
+            and fields.get('venue') and key(printed) + key(fields['venue']) in key(body)):
+        return plain, 'unresolved'
+    if len(key(plain)) >= 8 and key(body).count(key(plain)) == 1:
+        return plain, 'matched'
+    return plain, 'unresolved'
+
+
+def author_check(body, fields, authors, year):
+    names = fields.get('authors') or []
+    if not authors or not all(authors):
+        return 'unresolved'
+    if year and printed_families(body[:year.start()], names, authors):
+        return 'matched' if list(map(key, names)) == list(map(key, authors)) else 'equivalent'
+    if year and surname_evidence(body[:year.start()], authors):
+        return 'recoverable'
+    if ordered_names(authors, body):
+        return 'partial'
+    return 'unresolved'
+
+
+def check_identity(body, fields, work, doi, decisions):
+    title, decisions['title'] = title_check(body, fields, work)
+    year = YEAR.search(body)
+    families = [a.get('family') for a in work.get('author') or []]
+    decisions['authors'] = author_check(body, fields, families, year)
+    dates = {str(work_year({k: work.get(k) or {}}))
+             for k in ('published', 'published-print', 'published-online', 'issued')}
+    dates.discard('None')
+    if not dates:
+        approved = (work.get('approved') or {}).get('date-parts', [[]])
+        if approved and approved[0]:
+            dates.add(str(approved[0][0]))
+    year_ok = bool(year and year.group() in dates and fields.get('year') == year.group())
+    decisions['year'] = 'matched' if year_ok else 'unresolved'
+    present = decisions['title'] != 'unresolved'
+    author_ok = decisions['authors'] != 'unresolved'
+    if (work.get('DOI') or '').casefold() != doi.casefold():
+        return 'conflict', 'Provider returned another DOI'
+    if not present and title and fields.get('title'):
+        similarity = SequenceMatcher(None, key(title), key(fields['title'])).ratio()
+        if similarity < .7 and ((families and not author_ok) or (dates and year and not year_ok)):
+            return 'conflict', 'DOI title and author or year conflict'
+    if not (present and author_ok and year_ok):
+        if present and key(fields.get('title')) != key(title):
+            decisions['title'] = 'unresolved'
+        return 'uncertain', 'Insufficient matching title, author and year evidence'
+    if key(fields.get('title')) != key(title):
+        fields['title'] = title
+    if decisions['authors'] == 'recoverable':
+        fields['authors'] = families
+        decisions['authors'] = 'matched'
+    if decisions['authors'] == 'partial':
+        return 'matched', 'Check author list'
+    return 'matched', None
+
+
+def check_venue(body, fields, work):
+    published = html.unescape((work.get('container-title') or [''])[0])
+    printed = fields.get('venue')
+    if not published:
+        return 'unavailable'
+    if venue_matches(printed, published):
+        return 'matched'
+    title = key(fields.get('title'))
+    if not title or title not in key(body):
+        return 'unresolved'
+    after = key(body).split(title, 1)[1]
+    if key(published) and after.startswith(key(published)):
+        fields['venue'] = published
+        return 'matched'
+    if printed and after.startswith(key(printed)) and journal_alias(printed, published):
+        return 'equivalent'
+    return 'unresolved'
+
+
+LITERAL_TAIL = re.compile(
+    r'[,;]\s*(?P<volume>\d(?: *\d){0,6})\s*(?:\((?P<issue>[^()]+)\))?\s*[,;:.]\s*'
+    r'(?P<pages>\d(?: *\d){0,11}(?:\s*[-\u2013]\s*\d(?: *\d){0,11})?)\.?$')
+
+
+def literal_tail(body, fields):
+    match = LITERAL_TAIL.search(body)
+    if not match:
+        return None
+    values = match.groupdict()
+    for name in ('volume', 'pages'):
+        values[name] = values[name].replace(' ', '')
+    venue = key(fields.get('venue'))
+    values['anchored'] = bool(venue and key(body[:match.start()]).endswith(venue))
+    return values
+
+
+def compare_number(name, fields, tail, work):
+    """Use only the corresponding printed span to resolve provider differences."""
+    expected = str(work.get('page' if name == 'pages' else name) or '').strip().replace('\u2013', '-')
+    observed = (fields.get(name) or '').replace('\u2013', '-')
+    literal = (tail[name] or '').replace('\u2013', '-') if tail else ''
+    if name == 'issue' and tail and tail['anchored'] and not literal:
+        return 'unresolved' if observed else 'omitted'
+    if literal and literal != observed:
+        if literal == expected or (tail['anchored'] and not expected and not observed
+                                    and name == 'issue'):
+            fields[name] = literal
+            observed = literal
+        else:
+            return 'unresolved'
+    if not expected:
+        return 'printed' if literal else 'unavailable'
+    if observed == expected:
+        return 'matched'
+    if name == 'volume' and observed == literal and volume_equivalent(expected, observed):
+        return 'equivalent'
+    return 'unresolved'
+
+
+def check_metadata(body, fields, work, reasons, decisions, matched):
+    # Compare even on uncertain identity, but do not import tentative provider text.
+    candidate = fields if matched else fields.copy()
+    decisions['venue'] = check_venue(body, candidate, work)
+    if candidate.get('venue') != fields.get('venue'):
+        decisions['venue'] = 'unresolved'
+    if (decisions['venue'] == 'unresolved'
+            and work.get('type') in ('journal-article', 'proceedings-article')):
+        reasons.append('Check publication venue')
+    if work.get('type') == 'journal-article':
+        tail = literal_tail(body, fields)
+        # For uncertain identity, retain only complete, independently printed tuples.
+        corroborated = (tail and tail['anchored'] and decisions['title'] == 'matched'
+                        and tail['volume'] == work.get('volume')
+                        and (tail['issue'] or '') == (work.get('issue') or '')
+                        and tail['pages'] == work.get('page'))
+        numbers = fields if matched or corroborated else fields.copy()
+        if tail and tail['anchored'] and not tail['issue'] and fields.get('issue'):
+            if (not work.get('issue') and tail['volume'] == work.get('volume')
+                    and tail['pages'] == work.get('page')):
+                numbers['issue'] = None
+        for name in ('volume', 'issue', 'pages'):
+            decisions[name] = compare_number(name, numbers, tail, work)
+            if numbers.get(name) != fields.get(name):
+                decisions[name] = 'unresolved'
+            if decisions[name] == 'unresolved':
+                reasons.append('Check ' + name)
+
+
+def local_checks(body, fields, year, reasons, decisions):
+    venue = fields.get('venue')
+    warning = source_check(body, fields)
+    adjacent = bool(venue and key(fields.get('title')) + key(venue) in key(body))
+    if warning and not adjacent:
+        reasons.append('Unconfirmed title and venue boundary')
+        decisions['title'] = decisions['venue'] = 'unresolved'
+    elif adjacent:
+        decisions['title'] = decisions['venue'] = 'printed'
+    names = fields.get('authors') or []
+    if year and surname_evidence(body[:year.start()], names):
+        decisions['authors'] = 'printed'
+    else:
+        decisions['authors'] = 'unresolved'
+        reasons.append('Unconfirmed author boundary')
+
+    tail = literal_tail(body, fields)
+    if not tail and venue:
+        legacy = TAIL.search(body)
+        if legacy and key(body[:legacy.start()]).endswith(key(venue)):
+            tail = dict(legacy.groupdict(), anchored=True)
+    if tail and tail['anchored'] and re.fullmatch(r'[0-9]{1,7}[-\u2013][0-9]{1,7}', tail['pages']):
+        start, end = re.split(r'[-\u2013]', tail['pages'])
+        if int(start) >= int(end):
+            reasons.append('Check pages')
+            decisions['pages'] = 'unresolved'
+            return
+        for name in ('volume', 'issue', 'pages'):
+            value = tail[name]
+            if value and not fields.get(name):
+                fields[name] = value
+            if (value or '').replace('\u2013', '-') != (fields.get(name) or '').replace('\u2013', '-'):
+                reasons.append('Check ' + name)
+                decisions[name] = 'unresolved'
+            else:
+                decisions[name] = 'printed' if value else 'omitted'
+    elif warning:
+        decisions['source'] = 'needs review'
+        reasons.append(warning)
+    else:
+        decisions['source'] = 'printed'
 
 
 def proceedings_range(body, fields):
@@ -235,6 +433,7 @@ def reconcile(text, extracted, work=None):
     fields = dict(extracted)
     fields.pop('article_number', None)
     reasons = []
+    decisions = {}
     token = find_doi(text)
     doi = token.identifier if token else None
     body = text[:token.start].rstrip() if token else text
@@ -247,21 +446,6 @@ def reconcile(text, extracted, work=None):
             reasons.append('Multiple DOI candidates')
     elif fields.get('doi'):
         reasons.append('Unconfirmed DOI')
-    numeric = re.search(r',\s*(\d[\d ]*)(?:\((\d+)\))?[,;:]\s*'
-                        r'(\d[\d ]*)[-\u2013](\d[\d ]*)\.?$', body)
-    if (numeric and fields.get('venue')
-            and key(body[:numeric.start()]).endswith(key(fields['venue']))
-            and any(' ' in (v or '').strip() for v in numeric.groups())):
-        volume, issue, first, last = [(v or '').replace(' ', '') for v in numeric.groups()]
-        pages = first + '-' + last
-        if (len(first) <= 7 and len(last) <= 7 and int(first) <= int(last)
-                and len(volume) <= 4 and work and doi
-                and (work.get('DOI') or '').casefold() == doi.casefold()
-                and str(work.get('volume')) == volume and str(work.get('issue') or '') == issue
-                and str(work.get('page')).replace('\u2013', '-') == pages
-                and key((work.get('title') or [''])[0]) == key(fields.get('title'))
-                and fields.get('title')):
-            fields.update(volume=volume, issue=issue or None, pages=pages)
     locator = re.search(r',\s*(0\d+)\.?$', body)
     if locator and fields.get('pages') and fields['pages'].isdigit():
         if locator[1].lstrip('0') == fields['pages'].lstrip('0'):
@@ -285,117 +469,26 @@ def reconcile(text, extracted, work=None):
     if doi and not work and not find_doi(text[token.end:]):
         reasons.append('DOI metadata unavailable')
     if doi and work:
-        published = html.unescape((work.get('title') or [''])[0] or '')
-        plain = re.sub(r'</?(?:i|b|em|strong|italic|bold|sub|sup)>', '', published, flags=re.I)
-        if (plain != published and key(plain) == key(fields.get('title'))
-                and journal_evidence(body, fields, work)):
-            published = plain
-        authors = [a.get('family') for a in work.get('author', []) if a.get('family')]
-        pub_year = work_year(work)
-        if not pub_year:
-            pub_year = (work.get('approved') or {}).get('date-parts', [[None]])[0][0]
-        title = key(published)
-        present = len(title) >= 8 and key(body).count(title) == 1
-        similarity = SequenceMatcher(None, title, key(fields.get('title'))).ratio()
-        author_match = ordered_names(authors, body)
-        printed_names = fields.get('authors') or []
-        equivalent_names = (bool(authors) and list(map(folded, authors)) == list(map(folded, printed_names))
-                            and author_prefix(body, printed_names) and journal_evidence(body, fields, work))
-        author_match = author_match or equivalent_names
-        if (year and len(YEAR.findall(body)) == 1 and fields.get('title')
-                and journal_evidence(body, fields, work)
-                and len(authors) == len(work.get('author') or [])):
-            printed = fields['title']
-            subtitle = (work.get('subtitle') or [''])[0]
-            full = plain + (': ' + html.unescape(subtitle) if subtitle else '')
-            # Preserve the printed spelling. Never replace it with the provider variant.
-            if (len(key(printed)) >= 15 and key(body).count(key(printed)) == 1
-                    and title_words(printed) == title_words(full)
-                    and printed_families(body[:year.start()], printed_names, authors)):
-                present = author_match = equivalent_names = True
-                title = key(printed)
-        if (present and author_match and year and len(YEAR.findall(body)) == 1
-                and str(pub_year) != year.group() and journal_evidence(body, fields, work)):
-            for source in ('published-print', 'published-online'):
-                if str(work_year({source: work.get(source) or {}})) == year.group():
-                    pub_year = year.group()
-                    break
-        year_match = pub_year and str(pub_year) in YEAR.findall(body)
-        if (work.get('DOI') or '').casefold() != doi.casefold():
-            status = 'conflict'
-            reasons.append('Provider returned another DOI')
-        elif not present and title and fields.get('title') and similarity < .7 and (
-                (authors and not author_match) or (pub_year and year and not year_match)):
-            status = 'conflict'
-            reasons.append('DOI title and author or year conflict')
-        elif not (present and author_match and year_match):
-            status = 'uncertain'
-            reasons.append('Insufficient matching title, author and year evidence')
-        else:
-            status = 'matched'
-            if key(fields.get('title')) != title:
-                fields['title'] = published
-            if not equivalent_names and list(map(key, printed_names)) != list(map(key, authors)):
-                if (author_prefix(body, authors)
-                        or (year and surname_evidence(body[:year.start()], authors))):
-                    fields['authors'] = authors
-                else:
-                    reasons.append('Check author list')
-            if fields.get('year') != str(pub_year):
-                reasons.append('Check publication year')
-            venue = html.unescape((work.get('container-title') or [''])[0] or '')
-            after = key(body).split(title, 1)[1]
-            if venue and not venue_matches(fields.get('venue'), venue):
-                if key(venue) and after.startswith(key(venue)):
-                    fields['venue'] = venue
-                elif (journal_alias(fields.get('venue'), venue)
-                      and journal_evidence(body, fields, work)):
-                    pass
-                elif work.get('type') in ('journal-article', 'proceedings-article'):
-                    reasons.append('Check publication venue')
-            numeric = {'volume': 'volume', 'issue': 'issue', 'pages': 'page'}
-            for field, source in (numeric.items() if work.get('type') == 'journal-article' else []):
-                expected = str(work.get(source) or '').strip().replace('\u2013', '-')
-                observed = (fields.get(field) or '').replace('\u2013', '-')
-                if expected and observed != expected:
-                    tail = TAIL.search(body)
-                    if (field == 'volume' and volume_equivalent(expected, observed)
-                            and journal_evidence(body, fields, work)):
-                        continue
-                    if field == 'issue' and not observed and journal_evidence(body, fields, work):
-                        if tail and not tail['issue']:
-                            continue
-                    if tail and (tail[field] or '').replace('\u2013', '-') == expected:
-                        fields[field] = expected
-                    else:
-                        reasons.append('Check ' + field)
+        status, warning = check_identity(body, fields, work, doi, decisions)
+        if warning:
+            reasons.append(warning)
+        if status != 'conflict':
+            check_metadata(body, fields, work, reasons, decisions, status == 'matched')
 
     if not fields.get('title') or key(fields['title']) not in key(body):
         reasons.append('Check title')
     if not ordered_names(fields.get('authors') or [], body):
         reasons.append('Check author names')
     if not doi:
-        venue = fields.get('venue')
-        warning = source_check(body, fields)
-        if warning and (not venue or key(fields.get('title')) + key(venue) not in key(body)):
-            reasons.append('Unconfirmed title and venue boundary')
-        if (not year or not author_prefix(body, fields.get('authors') or [])
-                or re.search(r'\b[^\W\d_]\.\s+[^\W\d_]\.\s+', body[:year.start()])):
-            reasons.append('Unconfirmed author boundary')
-        tail = TAIL.search(body)
-        if tail and venue and key(body[:tail.start()]).endswith(key(venue)):
-            for field, value in tail.groupdict().items():
-                if value and not fields.get(field):
-                    fields[field] = value
-                elif key(value) != key(fields.get(field)):
-                    reasons.append('Check ' + field)
-        elif warning:
-            reasons.append(warning)
+        local_checks(body, fields, year, reasons, decisions)
     if fields.get('pages') and fields['pages'].strip().isdigit():
+        tail = literal_tail(body, fields)
         if (status == 'matched' and str(work.get('article-number')) == fields['pages']
-                and journal_evidence(body, fields, work) and not reasons):
+                and tail and tail['pages'] == fields['pages'] and work.get('type') == 'journal-article'):
             fields['article_number'] = fields['pages']
+            decisions['locator'] = 'article_number'
         else:
+            decisions['locator'] = 'unresolved'
             reasons.append('Check page versus article number')
     if not reasons:
         venue = fields.get('venue') or ''
@@ -410,5 +503,16 @@ def reconcile(text, extracted, work=None):
                 fields['issue'] = tail['issue']
             else:
                 reasons.append('Check printed issue')
-    return {'fields': fields, 'doi_status': status, 'review': reasons,
+    decisions['doi'] = status
+    for name in ('authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages'):
+        decisions.setdefault(name, 'extracted' if fields.get(name) else 'absent')
+    for reason, names in (
+            ('Check title and venue boundary', ('title', 'venue')),
+            ('Check title', ('title',)), ('Check author names', ('authors',)),
+            ('Missing year', ('year',)), ('Ambiguous year', ('year',)),
+            ('Check printed issue', ('issue',))):
+        if reason in reasons:
+            for name in names:
+                decisions[name] = 'unresolved'
+    return {'fields': fields, 'doi_status': status, 'review': reasons, 'decisions': decisions,
             'recovered_fields': [k for k, v in fields.items() if extracted.get(k) != v]}

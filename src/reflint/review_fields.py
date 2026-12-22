@@ -77,6 +77,14 @@ def review_fields(text, row, work):
         for field in ('volume', 'issue', 'pages'):
             if provider[field] and str(provider[field]) != fields.get(field):
                 targets.add(field)
+    decisions = row.get('decisions', {})
+    for name, state in decisions.items():
+        if state in ('unresolved', 'partial', 'recoverable') and name != 'locator':
+            targets.add(name)
+        elif state in ('equivalent', 'matched', 'omitted') and name != 'doi':
+            targets.discard(name)
+    if decisions.get('locator') == 'unresolved':
+        targets.add('pages')
     return [{'field': name, 'value': fields.get(name), 'crossref': provider.get(name)}
             for name in ('doi', 'authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages', 'source')
             if name in targets]
