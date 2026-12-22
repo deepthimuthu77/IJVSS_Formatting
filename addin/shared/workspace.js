@@ -105,6 +105,7 @@ function openReference(index) {
 }
 
 function render() {
+  closeActions();
   results.replaceChildren();
   const detail = byId('detail');
   detail.replaceChildren();
@@ -214,8 +215,33 @@ function preview(ref) {
   area.append(text);
 }
 
+// Offsets from the engine count Unicode characters. Keep the original italic runs.
+function highlightOriginal(ref, op) {
+  const original = byId('detail').querySelector('.compare > :first-child .citation');
+  if (!original) return;
+  const anchor = op?.edit?.before;
+  const start = anchor ? Array.from(ref.text.slice(0, ref.text.indexOf(anchor))).length : op?.start;
+  const end = anchor ? start + Array.from(anchor).length : op?.end;
+  let offset = 0;
+  for (const run of original.children) {
+    const chars = Array.from(run.textContent);
+    const a = Math.max(0, start - offset), b = Math.min(chars.length, end - offset);
+    if (a < b) {
+      run.replaceChildren(chars.slice(0, a).join(''), element('mark', chars.slice(a, b).join('')),
+        chars.slice(b).join(''));
+    } else if (run.childElementCount) run.textContent = chars.join('');
+    offset += chars.length;
+  }
+}
+
 function operationLine(ref, op) {
   const line = element('div', null, 'operation');
+  line.operation = op;
+  const illuminate = () => highlightOriginal(ref, op);
+  line.onfocusin = line.onpointerenter = illuminate;
+  line.onpointerleave = line.onfocusout = () => {
+    if (!line.matches(':focus-within, :hover')) highlightOriginal(ref);
+  };
   const message = element('span', null, 'description');
   const wording = {auto: 'Safe punctuation', approve: 'Approval required',
     preview: op.change ? 'Approval required' : 'Preview only', review: 'Manual check'};
@@ -318,7 +344,7 @@ function renderDetail(ref, index) {
   next.setAttribute('aria-label', 'Next reference');
   previous.disabled = index === 0;
   next.disabled = index + 1 >= visible.length;
-  head.append(heading, previous, next);
+  head.append(heading, previous, next, referenceActions(ref, detail));
   const back = control('Back to list', () => byId('ref-' + activeReference).focus(), 'link back');
   if (isBrowser) detail.append(back);
   detail.append(head);
@@ -387,7 +413,10 @@ function renderDetail(ref, index) {
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
   const verify = element('section', null, 'lane');
-  verify.append(element('h3', 'Verification · ' + box.verification.length));
+  const verifyHeading = element('h3', 'Verification · ' + box.verification.length);
+  verifyHeading.id = 'verification-heading';
+  verifyHeading.tabIndex = -1;
+  verify.append(verifyHeading);
   const doi = {matched: 'DOI matched', unavailable: extraction.lookup_enabled ? 'DOI metadata unavailable' :
     'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
     conflict: 'DOI conflict'};

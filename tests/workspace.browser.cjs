@@ -146,6 +146,9 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   assert.match(await page.innerText('.citation'), /2024,/);
   assert.equal(await page.locator('#results li').count(), 1);
   assert.ok(await page.locator('.operation button').first().evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  await page.click('.entry-nav .more-actions');
+  await page.getByRole('menuitem', {name: 'Locate next edit'}).click();
+  assert.equal(await page.innerText('.citation mark'), '2024,');
   await page.click('#browse');
   assert.ok(await page.isVisible('#queue'));
   await page.fill('#query', 'no match');
@@ -323,4 +326,42 @@ test('Word checks every selected target before writing and rescans once per batc
   await page.click('#focus-view');
   await page.click('[aria-label="Next reference"]');
   await page.waitForFunction(() => window.jumped === 2);
+});
+
+test('context actions stay on screen, restore focus and respect motion preferences', async t => {
+  const page = await open(t, 1140);
+  await page.goto(url);
+  await page.click('#example');
+  await page.locator('#scan').hover({position: {x: 15, y: 15}});
+  const label = page.locator('#scan .magnetic-label');
+  const transform = () => label.evaluate(el => getComputedStyle(el).transform);
+  await page.waitForFunction(() => document.querySelector('#scan .magnetic-label') &&
+    getComputedStyle(document.querySelector('#scan .magnetic-label')).transform !== 'none');
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  assert.equal(await transform(), 'none');
+  await page.click('#scan');
+  await page.click('#table-view');
+  const row = page.locator('#edit-rows tr').first();
+  const trigger = row.locator('.more-actions');
+  await trigger.press('ArrowDown');
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Escape');
+  assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+  await row.locator('.table-text').first().click({button: 'right'});
+  await page.getByRole('menuitem', {name: 'Pick all row edits'}).click();
+  assert.ok(await row.locator('.row-pick').isChecked());
+  await page.setViewportSize({width: 320, height: 540});
+  await trigger.click();
+  await menu.waitFor();
+  await check(page);
+  const bounds = await menu.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 540);
+  await page.getByRole('menuitem', {name: 'Show field evidence'}).click();
+  assert.ok(await page.isVisible('.evidence dl'));
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
+  await page.click('.entry-nav .more-actions');
+  await page.getByRole('menuitem', {name: 'Review verification'}).click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'verification-heading');
 });

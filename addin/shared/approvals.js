@@ -163,7 +163,7 @@ function renderTable(rows) {
     name.scope = 'row';
     const open = control('Ref. ' + num + ' ↗', () => openReference(page * pageSize + i), 'link');
     open.setAttribute('aria-label', 'Ref. ' + num + ' · Review reference ' + num);
-    name.append(open, element('small', ref.extraction?.plan?.template || ref.reference_type, 'type'));
+    name.append(open, referenceActions(ref, tr), element('small', ref.extraction?.plan?.template || ref.reference_type, 'type'));
     const before = element('td'), after = element('td'), decisions = element('td');
     before.append(partText(ref, false));
     after.append(partText(ref, true));
