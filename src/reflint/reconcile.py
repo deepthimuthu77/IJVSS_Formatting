@@ -113,6 +113,11 @@ def journal_alias(printed, published):
         a == b or aliases.get(a) == b for a, b in zip(left, right))
 
 
+def volume_equivalent(left, right):
+    return (bool(re.fullmatch(r'[0-9]+', left)) and bool(re.fullmatch(r'[0-9]+', right))
+            and left.lstrip('0') == right.lstrip('0'))
+
+
 def journal_evidence(body, fields, work):
     tail = TAIL.search(body)
     if not tail and work.get('article-number'):
@@ -129,6 +134,13 @@ def journal_evidence(body, fields, work):
         expected = str(work.get('page' if k == 'pages' else k) or '')
         if k == 'pages' and tail[k].isdigit():
             expected = str(work.get('article-number') or '')
+        if k == 'volume' and tail[k] == fields.get(k) and volume_equivalent(expected, tail[k]):
+            continue
+        if k == 'pages' and not expected and not work.get('article-number'):
+            span = re.fullmatch(r'([0-9]{1,7})[-\u2013]([0-9]{1,7})', tail[k])
+            if (span and int(span[1]) < int(span[2]) and fields.get(k) == tail[k]
+                    and work.get('issue') and tail['issue'] and work.get('volume')):
+                continue
         if k == 'issue' and not tail[k] and not fields.get(k):
             continue  # IJVSS omits an unprinted issue.
         if not (expected.replace('\u2013', '-') == (tail[k] or '').replace('\u2013', '-')
@@ -301,6 +313,9 @@ def reconcile(text, extracted, work=None):
                 observed = (fields.get(field) or '').replace('\u2013', '-')
                 if expected and observed != expected:
                     tail = TAIL.search(body)
+                    if (field == 'volume' and volume_equivalent(expected, observed)
+                            and journal_evidence(body, fields, work)):
+                        continue
                     if field == 'issue' and not observed and journal_evidence(body, fields, work):
                         if tail and not tail['issue']:
                             continue
