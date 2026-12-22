@@ -214,6 +214,35 @@ def author_check(body, fields, authors, year):
     return 'unresolved'
 
 
+def supported_identity(body, fields, work):
+    """Require independent venue and locator evidence for a single equivalent field."""
+    tail = literal_tail(body, fields)
+    if work.get('type') != 'journal-article' or not tail or not tail['anchored']:
+        return False
+    venue = fields.get('venue')
+    title = fields.get('title')
+    if not title or not venue or key(title) + key(venue) not in key(body):
+        return False
+    registered = html.unescape((work.get('container-title') or [''])[0])
+    if not (venue_matches(venue, registered) or journal_alias(venue, registered)):
+        return False
+    pages = re.fullmatch(r'(\d+)[-\u2013](\d+)', tail['pages'])
+    if not pages or int(pages[1]) >= int(pages[2]):
+        return False
+    for k in ('volume', 'issue', 'pages'):
+        expected = str(work.get('page' if k == 'pages' else k) or '')
+        if (tail[k] or '') != (fields.get(k) or '') or (tail[k] or '') != expected:
+            return False
+    return True
+
+
+def spelling_key(title):
+    """Keep numbers and symbols while joining words fragmented in PDF text."""
+    text = unicodedata.normalize('NFKC', title).casefold().replace('\u2013', '-')
+    text = re.sub(r'\w+', lambda m: SPELLINGS.get(m[0], m[0]), text)
+    return re.sub(r'\s+', '', text)
+
+
 def check_identity(body, fields, work, doi, decisions):
     title, decisions['title'] = title_check(body, fields, work)
     year = YEAR.search(body)
@@ -232,6 +261,20 @@ def check_identity(body, fields, work, doi, decisions):
     author_ok = decisions['authors'] != 'unresolved'
     if (work.get('DOI') or '').casefold() != doi.casefold():
         return 'conflict', 'Provider returned another DOI'
+    if (year_ok and present != author_ok and supported_identity(body, fields, work)):
+        printed = fields['title']
+        if (not present and decisions['authors'] in ('matched', 'equivalent')
+                and len(key(printed)) >= 15 and spelling_key(printed) == spelling_key(title)
+                and re.findall(r'\d+', printed) == re.findall(r'\d+', title)
+                and key(body).count(key(printed)) == 1):
+            decisions['title'] = 'equivalent'
+            title = printed
+            present = True
+        elif (not author_ok and families and all(families)
+              and list(map(folded, fields.get('authors') or [])) == list(map(folded, families))
+              and author_prefix(body, fields['authors'])):
+            decisions['authors'] = 'equivalent'
+            author_ok = True
     if not present and title and fields.get('title'):
         similarity = SequenceMatcher(None, key(title), key(fields['title'])).ratio()
         if similarity < .7 and ((families and not author_ok) or (dates and year and not year_ok)):

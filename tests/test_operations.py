@@ -25,6 +25,28 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_numbered_author_prefix_needs_exact_surnames_after_accent_folding(self):
+        text = '[1] ' + CITED
+        work = dict(WORK, author=[{'family': 'R\u00e1o'}], issue=None)
+        self.assertEqual(run_check(text, work=work)['doi_status'], 'matched')
+        self.assertEqual(run_check(text, work=dict(work, volume='15'))['doi_status'], 'uncertain')
+        self.assertEqual(run_check(text, work=dict(work, author=[{'family': 'Raos'}]))['doi_status'],
+                         'uncertain')
+
+    def test_single_title_variant_requires_corroboration(self):
+        title = 'Modelling vehicle sus pension dynamics'
+        fields = dict(FIELDS, title=title)
+        text = CITED.replace('Road safety', title)
+        work = dict(WORK, title=['Modeling vehicle suspension dynamics'], issue=None)
+        row = run_check(text, fields, work)
+        self.assertEqual(row['doi_status'], 'matched')
+        self.assertEqual(row['fields']['title'], title)
+        self.assertEqual(row['decisions']['title'], 'equivalent')
+        for other in (dict(work, page='45-56'), dict(work, volume='17'),
+                      dict(work, author=[{'family': 'Ray'}]), dict(work, issued={'date-parts': [[2025]]}),
+                      dict(work, title=['Modeling vehicle suspension dynamics II'])):
+            self.assertNotEqual(run_check(text, fields, other)['doi_status'], 'matched')
+
     def test_missing_provider_pages_are_different_from_a_disagreement(self):
         incomplete = run_check(CITED, work=dict(WORK, author=[]))['glassbox']
         self.assertEqual(incomplete['evidence']['authors'], 'provider_unavailable')
