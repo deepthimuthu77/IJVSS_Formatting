@@ -154,6 +154,36 @@ def proceedings_range(body, fields):
     return len(YEAR.findall(body)) == 1 and bool(re.search(pattern, body))
 
 
+def source_check(body, fields):
+    """Return a type-specific warning, or an empty string for a verified structure."""
+    title = fields.get('title') or ''
+    year = fields.get('year') or ''
+    venue = fields.get('venue') or ''
+    if proceedings_range(body, fields):
+        return ''
+    stem = re.escape(year) + r'\.\s+' + re.escape(title) + r',\s+'
+    simple = (year and title and ',' not in title and len(YEAR.findall(body)) == 1
+              and not any(fields.get(k) for k in ('pages', 'issue', 'volume')))
+    if simple and re.search(r'\b(?:conf|conference|symp|symposium|congress|workshop)\b', venue, re.I):
+        place = r'[^\W\d_][^\d,;:]*'
+        if (re.match(r'Proc(?:eedings\b|\.)', venue, re.I)
+                and re.search(stem + re.escape(venue) + r'\.?,\s+' + place + ',\\s+' + place + '$', body)):
+            return ''
+    if simple and not venue:
+        publisher = r'(?:Springer|McGraw-Hill|Academic Press|Prentice[- ]Hall|CRC Press|Wiley)'
+        if re.search(stem + publisher + r',\s+[^\W\d_][^\d,;:]*$', body, re.I):
+            return ''
+        if re.search(stem + r'(?:Ph\.?D\.?|Masters?)\s+Thesis,\s+[^,]*University[^,]*\.?$', body, re.I):
+            return ''
+    for pattern, label in ((r'\bpatent\b', 'patent identifier'), (r'\breport\b', 'report number'),
+                           (r'\b(?:ISO|ASTM|standard)\b', 'standard identifier'),
+                           (r'https?://|www\.', 'website address'), (r'\bmanual\b', 'manual edition'),
+                           (r'\bthesis\b', 'thesis institution'), (r'\bchapter\b', 'chapter and publisher')):
+        if re.search(pattern, body, re.I):
+            return 'Check ' + label
+    return 'Check publication type or locator'
+
+
 def reconcile(text, extracted, work=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
@@ -285,7 +315,8 @@ def reconcile(text, extracted, work=None):
         reasons.append('Check author names')
     if not doi:
         venue = fields.get('venue')
-        if not venue or key(fields.get('title')) + key(venue) not in key(body):
+        warning = source_check(body, fields)
+        if warning and (not venue or key(fields.get('title')) + key(venue) not in key(body)):
             reasons.append('Unconfirmed title and venue boundary')
         if (not year or not author_prefix(body, fields.get('authors') or [])
                 or re.search(r'\b[^\W\d_]\.\s+[^\W\d_]\.\s+', body[:year.start()])):
@@ -297,8 +328,8 @@ def reconcile(text, extracted, work=None):
                     fields[field] = value
                 elif key(value) != key(fields.get(field)):
                     reasons.append('Check ' + field)
-        elif not proceedings_range(body, fields):
-            reasons.append('Check publication type or locator')
+        elif warning:
+            reasons.append(warning)
     if fields.get('pages') and fields['pages'].strip().isdigit():
         if (status == 'matched' and str(work.get('article-number')) == fields['pages']
                 and journal_evidence(body, fields, work) and not reasons):

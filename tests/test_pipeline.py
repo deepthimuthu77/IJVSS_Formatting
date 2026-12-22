@@ -18,6 +18,16 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_source_specific_boundaries(self):
+        raw = dict(FIELDS, volume=None, issue=None, pages=None, venue=None)
+        for tail in ('Springer, Berlin.', 'PhD Thesis, North University.'):
+            text = 'A. Rao. 2024. Road safety, ' + tail
+            result = reconcile(text, raw)
+            self.assertFalse(result['review'])
+            self.assertFalse(reconcile(text, result['fields'])['review'])
+        self.assertTrue(reconcile('A. Rao. 2024. Road safety, Springer, 15, 20.', raw)['review'])
+        self.assertIn('Check patent identifier', reconcile('A. Rao. 2024. Road safety, Patent.', raw)['review'])
+
     def test_unprinted_issue_stays_absent(self):
         text = CITED.replace('12(2)', '12')
         result = reconcile(text, dict(FIELDS, issue=None), WORK)
