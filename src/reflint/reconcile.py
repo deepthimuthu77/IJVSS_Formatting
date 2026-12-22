@@ -134,6 +134,14 @@ def reconcile(text, extracted, work=None):
     if locator and fields.get('pages') and fields['pages'].isdigit():
         if locator[1].lstrip('0') == fields['pages'].lstrip('0'):
             fields['pages'] = locator[1]
+    split = re.search(r'(?<=\.)\s+([12](?:\s*\d){3})\.\s+', body)
+    if split and not YEAR.search(body):
+        candidate = re.sub(r'\s+', '', split[1])
+        repaired = body[:split.start(1)] + candidate + body[split.end(1):]
+        if (YEAR.fullmatch(candidate) and fields.get('year') in (None, '', candidate)
+                and author_prefix(repaired, fields.get('authors') or [])
+                and fields.get('title') and key(body[split.end():]).startswith(key(fields['title']))):
+            body = repaired
     year = YEAR.search(body)
     if not year:
         reasons.append('Missing year')

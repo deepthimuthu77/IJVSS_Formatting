@@ -18,6 +18,13 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_split_year_requires_author_and_title(self):
+        text = TEXT.replace('2024', '20 24')
+        result = reconcile(text, dict(FIELDS, year=None))
+        self.assertEqual(result['fields']['year'], '2024')
+        self.assertIsNone(reconcile(text, dict(FIELDS, year=None, title='Else'))['fields']['year'])
+        self.assertEqual(reconcile(text, result['fields'])['review'], result['review'])
+
     def test_literal_zero_padded_locator(self):
         text = TEXT.replace('45-53', '012034')
         result = reconcile(text, dict(FIELDS, pages='12034'))
