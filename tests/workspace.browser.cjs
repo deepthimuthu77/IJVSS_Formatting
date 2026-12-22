@@ -393,3 +393,28 @@ test('repeat warnings cross extraction batches and keep both entries and manual 
   await page.selectOption('#narrow', 'all');
   assert.match(await page.innerText('#queue-count'), /of 29/);
 });
+
+test('DOI comparison keeps editor notes separate from corrections', async t => {
+  const page = await open(t, 360);
+  await page.route('**/extract', async route => {
+    const res = await route.fetch();
+    const body = await res.json();
+    body.results[0].candidates = ['a', 'b'].map(id => ({doi: '10.1234/' + id, authors: ['Rao'],
+      year: 2024, title: 'Road safety', publication: {notices: id === 'a' ? [{label: 'Withdrawal'}] : []}}));
+    await route.fulfill({response: res, json: body});
+  });
+  await page.goto(url);
+  await page.click('#example');
+  await page.click('#scan');
+  await page.click('.candidate-panel summary');
+  await page.getByLabel('10.1234/b').check();
+  await page.getByLabel('Reason for DOI preference').fill('Checked pages');
+  await page.getByText('Withdrawal', {exact: true}).waitFor();
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+  await check(page);
+  await page.click('#table-view');
+  await page.click('#focus-view');
+  await page.click('.candidate-panel summary');
+  assert.ok(await page.getByLabel('10.1234/b').isChecked());
+  await page.getByLabel('Leave unresolved').check();
+});

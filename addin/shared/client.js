@@ -76,6 +76,8 @@ function flagRepeats(refs) {
 }
 
 function matchesFilter(ref, category) {
+  if (category === 'notices') return Boolean(ref.extraction?.publication?.notices.length);
+  if (category === 'candidates') return Boolean(ref.extraction?.candidates?.length);
   if (category === 'repeats') return Boolean(ref.repeat);
   if (ref.repeat && ['manual', 'verification', 'action'].includes(category)) return true;
   if (ref.repeat && category === 'clear') return false;

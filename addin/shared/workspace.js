@@ -55,6 +55,8 @@ function resetView() {
   byId('query').value = '';
   const options = [['all', 'All fields'], ['open', 'Not reviewed'], ['high', 'High confidence edits'],
     ['error', 'Errors'], ['warning', 'Warnings'], ['clear', 'No findings']];
+  if (lastScan.references.some(r => matchesFilter(r, 'notices'))) options.push(['notices', 'Publication notices']);
+  if (lastScan.references.some(r => matchesFilter(r, 'candidates'))) options.push(['candidates', 'DOI candidates']);
   const repeated = lastScan.references.filter(r => r.repeat).length;
   if (repeated) options.push(['repeats', 'Possible duplicates (' + repeated + ')']);
   if (isBrowser) options.push(['selected', 'Selected changes']);
@@ -332,6 +334,55 @@ function fieldEvidence(extraction) {
   return panel;
 }
 
+function publicationEvidence(verify, ref) {
+  const row = ref.extraction;
+  const notices = (host, result) => {
+    for (const notice of result?.notices || []) {
+      host.append(element('p', [notice.label, notice.source, notice.date, notice.doi].filter(Boolean).join(' · '), 'notice'));
+    }
+  };
+  notices(verify, row.publication);
+  if (row.publication?.status === 'none_reported') {
+    verify.append(element('p', 'No retraction notice reported by Crossref. Coverage can be incomplete.', 'hint'));
+  } else if (row.publication?.status === 'unavailable' && row.fields?.doi) {
+    verify.append(element('p', 'Retraction check unavailable.', 'hint'));
+  }
+  if (!row.candidates?.length) return;
+  const panel = element('details', null, 'candidate-panel');
+  panel.append(element('summary', 'Compare DOI candidates (' + row.candidates.length + ')'),
+    element('p', ref.text, 'citation'),
+    element('p', 'Record a preference for review. This does not insert or verify a DOI.', 'hint'));
+  const group = element('div', null, 'candidate-grid');
+  function choice(value, title) {
+    const label = element('label');
+    const radio = element('input');
+    radio.type = 'radio';
+    radio.name = 'candidate';
+    radio.checked = (ref.preference || '') === value;
+    radio.onchange = () => { ref.preference = value; };
+    label.append(radio, title);
+    return label;
+  }
+  for (const c of row.candidates) {
+    const card = element('section');
+    card.append(choice(c.doi, c.doi), element('strong', c.title || 'Title unavailable'),
+      element('p', [c.authors.join(', '), c.year, c.venue, c.volume, c.issue, c.pages].filter(Boolean).join(' · ')),
+      element('small', c.supported ? 'Publication details agree' :
+        c.identity ? 'Title, authors and year agree. Check source details.' : 'Identity not confirmed'));
+    notices(card, c.publication);
+    group.append(card);
+  }
+  const note = element('input');
+  note.type = 'text';
+  note.value = ref.rationale || '';
+  note.maxLength = 400;
+  note.placeholder = 'Reason for this choice (optional)';
+  note.setAttribute('aria-label', 'Reason for DOI preference');
+  note.oninput = () => { ref.rationale = note.value; };
+  panel.append(group, choice('', 'Leave unresolved'), note);
+  verify.append(panel);
+}
+
 function renderDetail(ref, index) {
   const detail = byId('detail');
   const extraction = ref.extraction;
@@ -368,6 +419,8 @@ function renderDetail(ref, index) {
   source.append(element('h3', 'Original', 'caption'), original);
   compare.append(source);
   detail.append(compare);
+  if (extraction?.publication?.notices.length) detail.append(element('p',
+    'Publication alert · ' + extraction.publication.notices.map(n => n.label).join(', ') + '. See Verification.', 'notice'));
   if (ref.protected) detail.append(element('p', ref.protected, 'notice'));
   if (!isBrowser) detail.append(control('Go to reference in Word', async () => {
     try { await jumpToReference(ref); }
@@ -446,6 +499,7 @@ function renderDetail(ref, index) {
   }
   renderFieldChecks(verify, extraction.review_fields, byId('narrow').value);
   if (extraction.search_status) verify.append(element('p', searchLabel(extraction)));
+  publicationEvidence(verify, ref);
   detail.append(formatting, verify, fieldEvidence(extraction));
   for (const f of ref.findings) {
     if (f.markupStatus) detail.append(element('p', f.message + ' · ' + f.markupStatus, 'hint'));

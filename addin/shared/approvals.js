@@ -178,6 +178,7 @@ function renderTable(rows) {
       }
       decisions.append(detail);
     }
+    for (const notice of ref.extraction?.publication?.notices || []) decisions.append(element('small', notice.label, 'attention'));
     if (ref.repeat) decisions.append(element('small', ref.repeat.reason + ' · Ref. ' + ref.repeat.next, 'attention'));
     const approved = editable(ref).length - ops.length;
     if (approved) decisions.append(element('small', approved + ' approved', 'ok'));

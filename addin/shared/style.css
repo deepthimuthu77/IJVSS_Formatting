@@ -433,3 +433,9 @@ dialog::backdrop { background: #13193462; }
   [aria-pressed=true], button.more-actions[aria-expanded=true], #edit-table tr.picked { outline: 2px solid Highlight; }
   .changed, mark { text-decoration: underline double; }
 }
+.candidate-panel { margin-top: 10px; }
+.candidate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr)); gap: 10px; }
+.candidate-grid section { border: 1px solid var(--line); padding: 12px; border-radius: 10px; font-size: .9rem; }
+.candidate-grid section:has(:checked) { background: var(--wash); border-color: var(--brand); }
+.candidate-grid label { color: var(--brand); font-size: .89rem; }
+.candidate-panel input[type=text] { width: 100%; border: 1px solid var(--line); padding: 9px; border-radius: 9px; }

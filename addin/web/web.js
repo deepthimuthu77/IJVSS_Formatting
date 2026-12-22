@@ -234,7 +234,7 @@ byId('report').onclick = () => {
     latestExport: lastScan.exportReport,
     searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
       number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
-      protected: ref.protected, repeat: ref.repeat, extraction: ref.extraction
+      preference: ref.preference, rationale: ref.rationale, protected: ref.protected, repeat: ref.repeat, extraction: ref.extraction
     }))};
   save(new Blob([JSON.stringify(data, (k, v) => k === 'receipt' ? undefined : v, 2)],
     {type: 'application/json'}), stem(lastScan) + '-report.json');

@@ -21,13 +21,11 @@ def query_title(row):
 
 
 def search(title, cache):
-    params = urlencode({'query.bibliographic': title, 'rows': 5,
-                        'select': 'DOI,title,subtitle,author,container-title,issued,published,'
-                                  'published-print,published-online,volume,issue,page,type,article-number,'
-                                  'ISBN,event,publisher'})
+    # Use full records so updated-by is available on every comparison.
+    params = urlencode({'query.bibliographic': title, 'rows': 5})
     try:
         with closing(sqlite3.connect(cache, timeout=15)) as db:
-            response = cached_request(db, 'candidate:' + title, API + '?' + params)
+            response = cached_request(db, 'candidate-full:' + title, API + '?' + params)
             return response['items']
     except (sqlite3.Error, OSError, HTTPException, ValueError, KeyError, TypeError):
         return None

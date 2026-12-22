@@ -16,6 +16,7 @@ from .parsing.grobid import PORTS, extract
 from .parsing.structure import structure
 from .formatting.templates import plan_reference
 from .formatting.operations import glassbox, inspect_text
+from .verification.publication import attach_publication, comparison
 from .verification.reconcile import key, reconcile
 from .verification.review_fields import review_fields
 from .verification.title_search import assess, query_title, search
@@ -208,7 +209,11 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             if title and key(title) in key(text) and (row['decisions']['title'] != 'unresolved' or isbn_book):
                 if title not in searches:
                     searches[title] = search(title, cache)
-                assess(text, row, searches[title])
+                works = searches[title]
+                if isinstance(works, list):
+                    works = [w for w in works[:5] if valid_work(w)]
+                    row['candidates'] = comparison(text, row, works)
+                assess(text, row, works)
             else:
                 row['search_status'] = 'insufficient_fields'
             if row['search_status'] != 'corroborated':
@@ -225,6 +230,7 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         if index in failures:
             row['extraction_error'] = failures[index]
             row['review'].append(failures[index])
+        attach_publication(row, work, online, doi)
         row['lookup_enabled'] = online
         row['review_fields'] = review_fields(text, row, work)
         _, findings, edits = inspect_text(text, observed, doi_titles, reader=row['reader'])

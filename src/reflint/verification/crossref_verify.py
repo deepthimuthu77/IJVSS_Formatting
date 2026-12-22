@@ -34,8 +34,8 @@ def normalize_reference_text(text):
 def cached_request(connection, key, url, fetch=urlopen, stats=None, refresh=False):
     connection.execute('CREATE TABLE IF NOT EXISTS crossref_cache '
                        '(key TEXT PRIMARY KEY, response TEXT NOT NULL, fetched_at INTEGER NOT NULL)')
-    cached = connection.execute('SELECT response FROM crossref_cache WHERE key=?', (key,)).fetchone()
-    if cached and not refresh:
+    cached = connection.execute('SELECT response, fetched_at FROM crossref_cache WHERE key=?', (key,)).fetchone()
+    if cached and not refresh and 0 <= time.time() - cached[1] < 86400:
         if stats is not None:
             stats['cache_hits'] = stats.get('cache_hits', 0) + 1
         return json.loads(cached[0])
