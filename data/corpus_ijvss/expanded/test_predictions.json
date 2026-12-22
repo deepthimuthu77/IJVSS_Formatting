@@ -1,0 +1,212 @@
+[
+  {
+    "expected": "journal",
+    "work_id": "10.1016/j.ijhydene.2015.11.134",
+    "text": "H. Kim, T.H. Oh and S. Kwon. 2016. Simple catalyst bed sizing of a NaBH4 hydrogen generator with fast startup for small unmanned aerial vehicles, Int. J. Hydrogen Energy, 41(2), 1018-1026. https://doi.org/10.1016/j.ijhydene.2015.11.134.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 2,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.1243/09544100jaero493",
+    "text": "M. Perera and S. Guo. 2009. Optimal design of an aeroelastic wing structure with seamless control surfaces, Proc. IMechE Part G: J. Aero. Engg., 223(8),1141-1151. https://doi.org/10.1243/09544100JAERO493.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 7,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.1016/j.ast.2017.11.032",
+    "text": "P. Panagiotou, S.F. Karras and K. Yakinthos. 2018. Conceptual design of a blended wing body MALE UAV, Aero. Sci. & Tech, 73, 32-47. https://doi.org/10.1016/j.ast.2017.11.032.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 9,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "conference",
+    "work_id": "10.2514/6.2018-3192",
+    "text": "F. Gotten, M. Havermann, C. Braun, F. Gomez and C. Bil. 2018. On the applicability of empirical drag estimation methods for unmanned air vehicle design, Proc. Aviation Tech., Integration & Operations, Conf.. Atlanta, Georgia. https://doi.org/10.2514/6.2018-3192.",
+    "reference_type": "conference",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 11,
+    "predictions": {
+      "corpus_v1": "conference",
+      "corpus_v2": "conference",
+      "corpus_ijvss": "conference",
+      "expanded": "conference"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.2514/1.262",
+    "text": "W.F. Phillips. 2004. Lifting-line analysis for twisted wings and washout-optimized wings, J. Aircraft, 41(1), 128-136. https://doi.org/10.2514/1.262.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 12,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "thesis",
+    "work_id": "effects of morphing on aeroelastic behavior of unmanned aerial vehicle wings",
+    "text": "L. Unlusoy. 2014. Effects of Morphing on Aeroelastic Behavior of Unmanned Aerial Wings, PhD Thesis, Middle East Technical University, Turkey.",
+    "reference_type": "thesis",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 13,
+    "predictions": {
+      "corpus_v1": "thesis",
+      "corpus_v2": "thesis",
+      "corpus_ijvss": "thesis",
+      "expanded": "thesis"
+    }
+  },
+  {
+    "expected": "article",
+    "work_id": "10.1016/j.ast.2019.105575",
+    "text": "P. Panagiotou and K. Yakinthos. 2020. Aerodynamic efficiency and performance enhancement of fixed-wing UAVs, Aero. Sci. & Tech., 99, 105575. https://doi.org/10.1016/j.ast.2019.105575.",
+    "reference_type": "article",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 14,
+    "predictions": {
+      "corpus_v1": "article",
+      "corpus_v2": "article",
+      "corpus_ijvss": "article",
+      "expanded": "article"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.1016/j.ast.2013.04.005",
+    "text": "S.G. Kontogiannis and J.A. Ekaterinaris. 2013. Design, performance evaluation and optimization of a UAV, Aero. Sci. &. Tech., 29(1), 339-350. https://doi.org/10.1016/j.ast.2013.04.005.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 15,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "book",
+    "work_id": "fundamentals of aerodynamics",
+    "text": "J.D. Anderson. 2017. Fundamentals of Aerodynamics, Sixth Edition, McGraw-Hill, Inc.",
+    "reference_type": "book",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 17,
+    "predictions": {
+      "corpus_v1": "chapter",
+      "corpus_v2": "book",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "conference",
+    "work_id": "10.2514/6.2010-2878",
+    "text": "M. Perera and S. Guo. 2010. Structural and dynamic analysis of a seamless aeroelastic wing, Proc. 51st AIAA/ASME/ASCE/AHS/ASC Structures, Structural Dynamics & Materials Conf., Orlando, Florida. https://doi.org/10.2514/6.2010-2878.",
+    "reference_type": "conference",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 18,
+    "predictions": {
+      "corpus_v1": "conference",
+      "corpus_v2": "conference",
+      "corpus_ijvss": "conference",
+      "expanded": "conference"
+    }
+  },
+  {
+    "expected": "conference",
+    "work_id": "10.2514/6.2007-2237",
+    "text": "E. Blades and J. Newman. 2012. Computational aeroelastic analysis of an unmanned aerial vehicle using U2NCLE, Proc. 48th AIAA/ASME/ASCE/AHS/ASC Structures, Structural Dynamics & Materials Conf., Honolulu, Hawaii. https://doi.org/10.2514/6.2007-2237.",
+    "reference_type": "conference",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.16.6.27",
+    "number": 20,
+    "predictions": {
+      "corpus_v1": "conference",
+      "corpus_v2": "conference",
+      "corpus_ijvss": "conference",
+      "expanded": "conference"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.1016/j.ctmat.2017.09.003",
+    "text": "N.S.B. Yusof, S.M. Sapuan, M.T.H. Sultan, M. Jawaid and M.A. Malequee. 2017. Design and materials development of automotive crash box, Portuguese Society of Materials (SPM), 29(3), 129-144. http://dx.doi.org/10.1016/j.ctmat.2017.09.003.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.14.4.20",
+    "number": 2,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.1007/s12239-014-0099-2",
+    "text": "M.S. Han, B.S. Min and J.U. Cho. 2014. Fracture properties of aluminium foam crash box, Int. J. Automotive Tech., 15(6), 945-951. https://doi.org/10.1007/s12239-014-0099-2.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.14.4.20",
+    "number": 15,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  },
+  {
+    "expected": "journal",
+    "work_id": "10.4273/ijvss.9.1.02",
+    "text": "P.R. Roy, V. Hariram and M. Subramanian. 2017. Accelerating the product development of a commercial vehicle radiator using finite element analysis, Int. J. Vehicle Structures and Systems, 9(1), 7-10. https://doi.org/10.4273/ijvss.9.1.02.",
+    "reference_type": "journal",
+    "split": "test",
+    "paper_id": "10.4273/ijvss.14.4.20",
+    "number": 19,
+    "predictions": {
+      "corpus_v1": "journal",
+      "corpus_v2": "journal",
+      "corpus_ijvss": "journal",
+      "expanded": "journal"
+    }
+  }
+]

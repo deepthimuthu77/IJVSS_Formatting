@@ -203,3 +203,33 @@ copies and match supplied DOIs and titles with Crossref. Prepare the split with
 `data/corpus_ijvss/training.jsonl` using `reflint.train_logistic --corpus`.
 Pass the model paths to `compare` with one `--model` per model. The
 pilot measures reference type classification from PDF text.
+
+### Expanded published-paper comparison
+
+`data/ijvss_bibliography_samples.jsonl` records selected bibliography entries
+from five more published IJVSS papers. Each entry retains its reference number
+and source paper. Reviewed labels also include a source for the cited work.
+Article numbers require bibliographic metadata that distinguishes them from
+page numbers. This dataset measures reference types only.
+
+```bash
+export PYTHONPATH=src
+trial=data/corpus_ijvss/expanded
+.venv/bin/python -m reflint.ijvss_corpus expand --output "$trial" \
+  --pilot data/corpus_ijvss --samples data/ijvss_bibliography_samples.jsonl
+.venv/bin/python -m reflint.ijvss_corpus label --output "$trial"
+.venv/bin/python -m reflint.ijvss_corpus prepare --output "$trial" \
+  --pilot data/corpus_ijvss --corpus data/corpus_v1 --corpus data/corpus_v2
+.venv/bin/python -m reflint.train_logistic --corpus "$trial/training.jsonl" \
+  --model "$trial/reference_type_logistic.joblib" --metrics "$trial/metrics.json"
+.venv/bin/python -m reflint.ijvss_corpus compare --output "$trial" \
+  --model data/corpus_v1/reference_type_logistic.joblib \
+  --model data/corpus_v2/reference_type_logistic.joblib \
+  --model data/corpus_ijvss/reference_type_logistic.joblib \
+  --model "$trial/reference_type_logistic.joblib"
+```
+
+The expanded run uses the pilot training and validation papers and reserves
+two newly collected papers for testing. The comparison excludes any test
+work that matches either Crossref corpus or a verified pilot work by DOI or
+normalized title. `comparison.json` gives aggregate and per-paper results.

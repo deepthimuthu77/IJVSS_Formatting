@@ -159,6 +159,14 @@ def label(directory):
         for paper in papers:
             origin = {k: v for k, v in paper.items() if k != 'references'}
             for ref in paper['references']:
+                if reviewed := ref.get('reviewed'):
+                    row = dict(**origin, number=ref['number'], text=ref['text'],
+                               work_id=ref['work_id'] or citation_doi(reviewed['evidence_url']),
+                               reference_type=reviewed['reference_type'],
+                               evidence=reviewed['evidence_url'],
+                               cited_title=normal(reviewed['cited_title']))
+                    output.write(json.dumps(row, ensure_ascii=False) + '\n')
+                    continue
                 label, reason = evidence(ref['text'], {'fields': {}}, ref['work_id'], cached)
                 work = cached.get(ref['work_id']) or {}
                 prefix = re.split(r'https?://|\bdoi\s*:', ref['text'], maxsplit=1, flags=re.I)[0]
@@ -174,7 +182,20 @@ def label(directory):
                 output.write(json.dumps(row, ensure_ascii=False) + '\n')
 
 
-def prepare(directory, corpora):
+def expand(directory, pilot, samples):
+    previous = list(json_rows(pilot / 'papers.jsonl'))
+    additions = list(json_rows(samples))
+    ids = [paper['paper_id'] for paper in previous + additions]
+    if len(ids) != len(set(ids)):
+        raise ValueError('Each source paper must appear only once.')
+    papers = [paper for paper in previous if paper['split'] != 'test'] + additions
+    (directory / 'papers.jsonl').write_text(
+        ''.join(json.dumps(paper, ensure_ascii=False) + '\n' for paper in papers), encoding='utf-8')
+    if not (directory / 'metadata.jsonl').exists():
+        (directory / 'metadata.jsonl').write_bytes((pilot / 'metadata.jsonl').read_bytes())
+
+
+def prepare(directory, corpora, previous_labels=None):
     rows = list(json_rows(directory / 'labeled_references.jsonl'))
     known_dois, known_titles = set(), set()
     for corpus in corpora:
@@ -183,6 +204,11 @@ def prepare(directory, corpora):
             known_titles.add(normal(work['title']))
     def keys(row):
         return {x for x in (row['work_id'], row['cited_title']) if x}
+    if previous_labels:
+        for row in json_rows(previous_labels):
+            if row['reference_type']:
+                known_dois.add(row['work_id'])
+                known_titles.add(row['cited_title'])
     reserved = {value for row in rows if row['split'] == 'test' for value in keys(row)}
     validation = {value for row in rows if row['split'] == 'validation' for value in keys(row)}
     blocked = blocked_pilot_titles(corpora[0], reserved | validation) | reserved | validation
@@ -204,7 +230,8 @@ def prepare(directory, corpora):
             if (identity, split) in seen:
                 continue
             seen.add((identity, split))
-            item = {k: row[k] for k in ('work_id', 'text', 'reference_type', 'split')}
+            item = {k: row[k] for k in ('work_id', 'text', 'reference_type', 'split', 'paper_id', 'number')}
+            item['work_id'] = identity
             for _ in range(8 if split == 'train' else 1):
                 output.write(json.dumps(item, ensure_ascii=False) + '\n')
     counts = Counter(split for _, split in seen)
@@ -234,6 +261,12 @@ def compare(directory, models):
         artifact = joblib.load(path)
         prediction = artifact['classifier'].predict(artifact['features'].transform(texts))
         report[path.parent.name] = metrics(holdout, prediction)
+        paper_ids = {row.get('paper_id') for row in holdout}
+        report[path.parent.name]['by_paper'] = {
+            paper: metrics([row for row in holdout if row.get('paper_id') == paper],
+                           [p for row, p in zip(holdout, prediction) if row.get('paper_id') == paper])
+            for paper in sorted(paper_ids - {None})
+        }
         for row, kind in zip(holdout, prediction):
             row.setdefault('predictions', {})[path.parent.name] = str(kind)
     (directory / 'comparison.json').write_text(json.dumps(report, indent=2) + '\n')
@@ -244,14 +277,22 @@ def compare(directory, models):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('stage', choices=['collect', 'mirrors', 'label', 'prepare', 'compare'])
+    parser.add_argument('stage', choices=['collect', 'mirrors', 'expand', 'label', 'prepare', 'compare'])
     parser.add_argument('--output', type=Path, default=Path('data/corpus_ijvss'))
     parser.add_argument('--corpus', type=Path, action='append', default=[])
     parser.add_argument('--model', type=Path, action='append', default=[])
+    parser.add_argument('--pilot', type=Path)
+    parser.add_argument('--samples', type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.stage == 'prepare':
-        prepare(args.output, args.corpus)
+        if not args.corpus:
+            parser.error('prepare requires at least one --corpus.')
+        prepare(args.output, args.corpus, args.pilot / 'labeled_references.jsonl' if args.pilot else None)
+    elif args.stage == 'expand':
+        if not args.pilot or not args.samples or args.output.resolve() == args.pilot.resolve():
+            parser.error('expand requires --pilot and --samples, and a separate --output directory.')
+        expand(args.output, args.pilot, args.samples)
     elif args.stage == 'compare':
         compare(args.output, args.model)
     else:
