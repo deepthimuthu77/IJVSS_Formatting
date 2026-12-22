@@ -237,6 +237,11 @@ function renderOperations(details, box) {
   const verify = document.createElement('strong');
   verify.textContent = box.verification.length ? 'Verification needs attention' : 'No pending verification checks';
   details.append(verify);
+  for (const [field, state] of Object.entries(box.evidence || {})) {
+    const line = document.createElement('p');
+    line.textContent = (fieldLabels[field] || field) + ' · ' + state.replaceAll('_', ' ');
+    details.append(line);
+  }
 }
 
 function render() {

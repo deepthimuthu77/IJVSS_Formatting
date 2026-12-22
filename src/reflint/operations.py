@@ -82,6 +82,55 @@ def confirmed_structure(body, row, work):
     return body.rstrip('.').endswith(', ' + suffix)
 
 
+def evidence(row, work):
+    """Describe evidence separately from the decision to request review."""
+    result = {}
+    states = row['decisions']
+    for field, use in row['applicability'].items():
+        state = states.get(field)
+        if field == 'doi':
+            result[field] = row['doi_status']
+        elif use in ('optional', 'not_applicable', 'missing_required'):
+            result[field] = use
+        elif state in ('equivalent', 'matched'):
+            result[field] = state if row['doi_status'] == 'matched' else 'tentative'
+        elif state in ('unresolved', 'partial', 'recoverable'):
+            result[field] = 'unresolved'
+        elif state == 'printed':
+            result[field] = 'printed'
+        else:
+            result[field] = 'unverified'
+    if row['doi_status'] in ('matched', 'uncertain', 'unavailable'):
+        provider = work or {}
+        available = {
+            'title': any(provider.get('title') or []),
+            'venue': any(provider.get('container-title') or []),
+            'authors': bool(provider.get('author')) and all(
+                a.get('family') for a in provider['author']),
+            'year': any((provider.get(k) or {}).get('date-parts') for k in (
+                'published', 'published-print', 'published-online', 'issued', 'approved')),
+        }
+        for name, present in available.items():
+            if not present and row['fields'].get(name):
+                result[name] = 'provider_unavailable'
+    if not work or row['doi_status'] != 'matched':
+        return result
+    for field, name in [('volume', 'volume'), ('issue', 'issue'), ('pages', 'page')]:
+        value = row['fields'].get(field)
+        expected = work.get(name)
+        if field == 'pages' and states.get('locator') == 'article_number':
+            result[field] = 'matched_article_number'
+        elif result[field] in ('optional', 'not_applicable', 'matched', 'equivalent'):
+            continue
+        elif not expected:
+            result[field] = 'provider_unavailable' if value else 'absent'
+        elif not value:
+            result[field] = 'provider_only'
+        elif states[field] == 'unresolved':
+            result[field] = 'disagreement' if value != str(expected) else 'unresolved'
+    return result
+
+
 def glassbox(text, row, findings, edits, work=None):
     fields, states = row['fields'], row['decisions']
     disputed = {item['field'] for item in row['review_fields']}
@@ -145,5 +194,6 @@ def glassbox(text, row, findings, edits, work=None):
         operations.append(op)
     formatting = any(op['action'] in ('approve', 'review') for op in operations)
     omitted = [name for name, state in states.items() if state == 'omitted']
-    return dict(operations=operations, omitted=omitted, verification=verify, formatting_review=formatting,
+    return dict(operations=operations, omitted=omitted, evidence=evidence(row, work),
+                verification=verify, formatting_review=formatting,
                 needs_review=formatting or bool(verify))

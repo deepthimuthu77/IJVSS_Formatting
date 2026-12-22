@@ -25,6 +25,25 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_missing_provider_pages_are_different_from_a_disagreement(self):
+        incomplete = run_check(CITED, work=dict(WORK, author=[]))['glassbox']
+        self.assertEqual(incomplete['evidence']['authors'], 'provider_unavailable')
+        self.assertTrue(incomplete['needs_review'])
+        for page, state in [(None, 'provider_unavailable'), ('45-58', 'disagreement'),
+                            ('45-53', 'matched')]:
+            box = run_check(CITED, work=dict(WORK, page=page))['glassbox']
+            self.assertEqual(box['evidence']['pages'], state)
+            self.assertEqual(box['needs_review'], state == 'disagreement')
+
+    def test_printed_full_range_supports_only_matching_abbreviated_endpoint(self):
+        text = CITED.replace('45-53', '145-153')
+        fields = dict(FIELDS, pages='145-153')
+        row = run_check(text, fields, dict(WORK, page='145-53'))
+        self.assertEqual(row['glassbox']['evidence']['pages'], 'equivalent')
+        self.assertFalse(row['review'])
+        for page in ('145-54', '144-53', '145-3', 'S145-53'):
+            self.assertIn('Check pages', run_check(text, fields, dict(WORK, page=page))['review'])
+
     def test_chapter_does_not_need_a_journal_volume(self):
         text = CITED.replace('12, ', '')
         fields = dict(FIELDS, volume=None)

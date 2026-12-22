@@ -318,6 +318,16 @@ def issue_omitted(body, fields):
     return bool(suffix and key(body[:suffix.start()]).endswith(key(fields['venue'])))
 
 
+def abbreviated_range(printed, published):
+    """Only expand the provider's abbreviated endpoint within the same range."""
+    full = re.fullmatch(r'([1-9]\d{0,8})-([1-9]\d{0,8})', printed)
+    short = re.fullmatch(r'([1-9]\d{0,8})-(\d{1,8})', published)
+    if not full or not short or full[1] != short[1] or len(short[2]) >= len(full[1]):
+        return False
+    return (int(full[1]) < int(full[2])
+            and full[1][:-len(short[2])] + short[2] == full[2])
+
+
 def compare_number(name, fields, tail, work):
     """Use only the corresponding printed span to resolve provider differences."""
     expected = str(work.get('page' if name == 'pages' else name) or '').strip().replace('\u2013', '-')
@@ -336,6 +346,9 @@ def compare_number(name, fields, tail, work):
         return 'printed' if literal else 'unavailable'
     if observed == expected:
         return 'matched'
+    if (name == 'pages' and observed == literal and tail and tail['anchored']
+            and abbreviated_range(observed, expected)):
+        return 'equivalent'
     if name == 'volume' and observed == literal and volume_equivalent(expected, observed):
         return 'equivalent'
     return 'unresolved'
