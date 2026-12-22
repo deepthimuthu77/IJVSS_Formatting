@@ -140,6 +140,7 @@ async function extractReferences(data, paragraphs = [], controller = null) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({engine: engine.value, online: online.checked,
         search_titles: searchTitles.checked, texts: batch.map(ref => ref.text),
+        source_ids: batch.map(ref => ref.source_id ?? null),
         links: batch.map(ref => ref.links ?? paragraphs[ref.paragraph_index]?.links ?? null),
         italics: batch.map(ref => {
           if (ref.italics) return ref.italics;

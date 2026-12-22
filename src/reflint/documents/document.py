@@ -9,7 +9,7 @@ from lxml import etree as xml
 from ..formatting.check import W, read_paragraph
 from ..pipeline import review
 from .word_notes import DOC, RELS
-from .approval import approved
+from .approval import approved, document_key, paragraph_key
 from ..formatting.templates import render, SAFE_ID
 from ..rules import RULES
 
@@ -157,7 +157,28 @@ def parse_part(data):
     return node
 
 
-def process(raw, scan, selections=None):
+def validate_package(src):
+    """Check package parts before reading a manuscript or copying it back to Word."""
+    seen = set()
+    for name in src.namelist():
+        part = name.casefold()
+        if (part in seen or part.startswith('/') or '\\' in part or ':' in part
+                or '..' in part.split('/') or part.startswith(('word/activex/', 'word/embeddings/'))):
+            raise ValueError('Choose a Word document without embedded objects or ambiguous package parts.')
+        seen.add(part)
+        if part.endswith('.rels'):
+            for rel in parse_part(src.read(name)):
+                kind = rel.get('Type', '').rsplit('/', 1)[-1].casefold()
+                if (kind in ('vbaproject', 'oleobject', 'control', 'afchunk')
+                        or (rel.get('TargetMode', '').lower() == 'external' and kind != 'hyperlink')):
+                    raise ValueError('Remove linked resources or active objects before uploading this file.')
+    types = parse_part(src.read('[Content_Types].xml'))
+    if any(any(key in n.get('ContentType', '').lower() for key in ('macroenabled', 'vbaproject', 'activex'))
+           for n in types):
+        raise ValueError('Choose a macro-free Word document.')
+
+
+def process(raw, scan, selections=None, *, web=False):
     """Verify each selected plan against its source or replay a local operation."""
     if not raw or len(raw) > MAX_FILE:
         raise ValueError('Choose a non-empty .docx file up to 20 MB.')
@@ -171,6 +192,8 @@ def process(raw, scan, selections=None):
                     or sum(i.file_size for i in src.infolist()) > MAX_EXPANDED
                     or src.getinfo(DOC).file_size > 12*1024*1024):
                 raise ValueError('Choose a standard, unsigned .docx file without macros or encryption.')
+            validate_package(src)
+            key = document_key(raw) if web else None
             doc = parse_part(src.read(DOC))
             rels = parse_part(src.read(RELS)) if RELS in names else xml.Element(
                 '{'+REL_NS+'}Relationships', nsmap={None: REL_NS})
@@ -193,6 +216,8 @@ def process(raw, scan, selections=None):
                     idx = ref['paragraph_index']
                     ref['italics'] = inputs[idx]['italics']
                     ref['links'] = hyperlinks(paragraphs[idx], targets)
+                    if web:
+                        ref['source_id'] = paragraph_key(key, idx)
                     if not ordinary(paragraphs[idx], targets):
                         ref['protected'] = PROTECTED
                 return report
@@ -202,6 +227,9 @@ def process(raw, scan, selections=None):
                 return raw
             pending = {ref['paragraph_index']: ref for ref in refs}
             for choice in selections:
+                if (not isinstance(choice, dict) or type(choice.get('index')) is not int
+                        or not isinstance(choice.get('items'), list) or not choice['items']):
+                    raise ValueError('Invalid selection. Scan again.')
                 idx = choice['index']
                 ref = pending.pop(idx, None)
                 if not ref or ref['text'] != choice['text']:
@@ -211,10 +239,13 @@ def process(raw, scan, selections=None):
                 changes = []
                 allowed = None
                 for item in choice['items']:
-                    if 'receipt' in item:
-                        change = approved(ref['text'], flags, links, item)
+                    if not isinstance(item, dict):
+                        raise ValueError('Invalid edit. Scan again.')
+                    if web or 'receipt' in item:
+                        source = paragraph_key(key, idx) if web else None
+                        change = approved(ref['text'], flags, links, item, source)
                     else:
-                        # Legacy clients can only request independently replayable local edits.
+                        # In-process callers can replay local edits. HTTP always requires receipts.
                         if allowed is None:
                             row, = review([ref['text']], 'local', None, italics=[flags], links=[links])
                             allowed = {(op['rule'], op['start'], op['end']): op['change']

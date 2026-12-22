@@ -201,7 +201,7 @@ The HTTPS Word server and hosted configurations do not serve upload routes.
    a change. **Mark reviewed** tracks progress without approving any edits.
 4. Select individual changes, all proposed edits for one reference, or all
    eligible punctuation in this document. Preview and download a separate
-   copy. An approval is tied to scanned text, italics, links, edit and rule
+   copy. An approval is tied to the exact file, paragraph, text, italics, links, edit and rule
    version. Rescan after restarting the server. A verified HTTP DOI can be
    upgraded to HTTPS when one whole link matches the printed identifier.
    RefLint preserves other links and refuses overlapping changes. Fields,
@@ -268,6 +268,13 @@ The command-line workflow remains available for regression testing, but the
 Word add-in and local web interface are the supported user-facing deliverables.
 
 ## Privacy and external lookups
+
+The local web API returns a temporary `source_id` for each Word reference.
+Pass these values in order as `source_ids` on extraction. Each selected edit
+must include its returned receipt on export. Restarting the server or
+changing the input file requires another scan. Files with embedded objects,
+active controls or external resources such as linked templates cannot be
+processed in the browser. Ordinary hyperlinks are supported.
 
 Rule-only checks run locally. Online verification sends only extracted
 bibliographic query text to Crossref.

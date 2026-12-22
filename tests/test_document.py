@@ -45,6 +45,18 @@ def choices(raw):
 
 
 class ExportTests(TestCase):
+    def test_reject_embedded_objects_and_remote_resources(self):
+        for name, data in [
+            ('word/embeddings/object.bin', b'example'),
+            ('word/_rels/settings.xml.rels', b'<Relationships><Relationship Type="attachedTemplate" '
+             b'TargetMode="External" Target="https://example.org/template"/></Relationships>'),
+        ]:
+            buf = BytesIO(document())
+            with ZipFile(buf, 'a') as archive:
+                archive.writestr(name, data)
+            with self.assertRaisesRegex(ValueError, 'objects'):
+                process(buf.getvalue(), scan)
+
     def test_exact_changes_and_second_pass(self):
         raw = document()
         self.assertEqual(process(raw, scan, []), raw)
@@ -139,7 +151,10 @@ class LocalWebTests(TestCase):
 
     def test_same_origin_offline_scan_and_export(self):
         self.client.request('GET', '/')
-        self.assertIn(b'Paste text', self.client.getresponse().read())
+        page = self.client.getresponse()
+        self.assertEqual(page.getheader('Referrer-Policy'), 'no-referrer')
+        self.assertIn("object-src 'none'", page.getheader('Content-Security-Policy'))
+        self.assertIn(b'Paste text', page.read())
         raw = document()
         binary = {'Content-Type': 'application/octet-stream'}
         self.client.request('POST', '/document', raw, {**binary, 'Origin': 'https://example.org'})
@@ -147,11 +162,21 @@ class LocalWebTests(TestCase):
         self.client.request('POST', '/document', raw, binary)
         ref, = json.load(self.client.getresponse())['references']
         self.assertEqual(ref['text'], TEXT)
-        request = json.dumps(dict(texts=[TEXT], engine='local', italics=[ref['italics']]))
+        request = json.dumps(dict(texts=[TEXT], engine='local', italics=[ref['italics']],
+                                  source_ids=[ref['source_id']]))
         self.client.request('POST', '/extract', request.encode(), {'Content-Type': 'application/json'})
         result, = json.load(self.client.getresponse())['results']
         self.assertFalse(result['lookup_enabled'])
-        selection = json.dumps(choices(raw), ensure_ascii=False).encode()
+        items = [op for op in result['glassbox']['operations'] if op.get('change')]
+        selection = json.dumps([dict(index=2, text=TEXT, items=items)], ensure_ascii=False).encode()
+        different = BytesIO(raw)
+        with ZipFile(different, 'a') as z:
+            z.writestr('word/footer1.xml', '<footer/>')
+        for invalid, file in [(json.dumps(choices(raw)).encode(), raw), (selection, different.getvalue())]:
+            self.client.request('POST', '/export', invalid+file, {**binary, 'Selection-Bytes': str(len(invalid))})
+            blocked = self.client.getresponse()
+            self.assertEqual(blocked.status, 400)
+            self.assertIn('Scan again', json.load(blocked)['error'])
         self.client.request('POST', '/export', selection+raw,
                             {**binary, 'Selection-Bytes': str(len(selection))})
         response = self.client.getresponse()

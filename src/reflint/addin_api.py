@@ -149,6 +149,8 @@ def scan(paragraphs, fallback=None, doi_titles=None, *, individual=False):
 
 class Handler(BaseHTTPRequestHandler):
     timeout = 30
+    server_version = 'RefLint'
+    sys_version = ''
 
     @property
     def web(self):
@@ -179,9 +181,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         if self.web:
-            self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; "
+                             "base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'self'")
         super().end_headers()
 
     def _json(self, code, payload):
@@ -229,6 +234,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
+        lengths = self.headers.get_all('Content-Length', [])
+        if ('Transfer-Encoding' in self.headers or len(lengths) != 1 or not lengths[0].isascii()
+                or not lengths[0].isdigit() or len(lengths[0]) > 10
+                or len(self.headers.get_all('Selection-Bytes', [])) > 1):
+            return self._json(400, {'error': 'A single valid request length is required.'})
         if not self.web and (('Origin' in self.headers and not self.word_origin())
                              or self.headers.get_content_type() != 'application/json'):
             return self.reject_request()
@@ -263,11 +273,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(503, {'error': str(exc)})
                 if self.web:
                     links = payload.get('links') or [None] * len(rows)
+                    sources = payload.get('source_ids', [None] * len(rows))
+                    if not isinstance(sources, list) or len(sources) != len(rows):
+                        raise ValueError('Invalid source list. Scan again.')
                     for i, flags in enumerate(payload.get('italics') or []):
-                        if flags is not None:
+                        source = sources[i]
+                        if flags is not None and isinstance(source, str) and len(source) == 64:
                             for op in rows[i]['glassbox']['operations']:
                                 if 'change' in op:
-                                    op['receipt'] = receipt(payload['texts'][i], flags, links[i], op)
+                                    op['receipt'] = receipt(payload['texts'][i], flags, links[i], op, source)
                 return self._json(200, {'results': rows})
             if route == '/scan':
                 return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
@@ -292,11 +306,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length - size <= MAX_FILE or not 0 <= size <= MAX_BODY:
                 raise ValueError('Document or selection is too large.')
             if route == '/document':
-                return self._json(200, process(self.rfile.read(length), inspect))
+                return self._json(200, process(self.rfile.read(length), inspect, web=True))
             selections = json.loads(self.rfile.read(size))
             if not isinstance(selections, list):
                 raise ValueError('Choose changes before exporting.')
-            data = process(self.rfile.read(length-size), inspect, selections)
+            data = process(self.rfile.read(length-size), inspect, selections, web=True)
         except (json.JSONDecodeError, UnicodeError, RecursionError):
             return self._json(400, {'error': 'Invalid selection. Scan the document again.'})
         except (ValueError, TypeError, AttributeError, IndexError) as exc:
