@@ -44,7 +44,10 @@ def cached_request(connection, key, url, fetch=urlopen, stats=None, refresh=Fals
     request = Request(url, headers={'User-Agent': 'RefLint/0.1 (bibliographic verification)',
                                     'Accept': 'application/json'})
     with fetch(request, timeout=12) as response:
-        payload = json.load(response)['message']
+        data = json.load(response)
+        if not isinstance(data, dict) or not isinstance(data.get('message'), dict):
+            raise ValueError('Invalid Crossref response')
+        payload = data['message']
     connection.execute('INSERT OR REPLACE INTO crossref_cache VALUES (?, ?, ?)',
                        (key, json.dumps(payload), int(time.time())))
     connection.commit()

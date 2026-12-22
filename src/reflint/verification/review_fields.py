@@ -37,6 +37,8 @@ def review_fields(text, row, work):
     targets = set()
     for reason in row['review']:
         targets.update(TARGETS.get(reason, ('doi',) if 'DOI' in reason else ('source',)))
+    if row.get('lookup_error'):
+        targets.add('doi')
     token = find_doi(text)
     body = text[:token.start] if token else text
     if len(YEAR.findall(body)) > 1:

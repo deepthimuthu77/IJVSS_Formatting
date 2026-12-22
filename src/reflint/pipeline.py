@@ -21,7 +21,15 @@ from .verification.review_fields import review_fields
 from .verification.title_search import assess, query_title, search
 
 
-def lookup(doi, cache):
+LOOKUP_MESSAGES = {
+    'not_found': 'Crossref has no record for this DOI. Check the identifier or publisher.',
+    'rate_limited': 'Crossref request limit reached. Retry verification later.',
+    'timeout': 'Crossref timed out. Retry verification later.',
+    'invalid_response': 'Crossref returned unreadable DOI metadata. Retry verification later.',
+}
+
+
+def lookup(doi, cache, *, explain=False):
     try:
         with closing(sqlite3.connect(cache, timeout=15)) as db:
             key = 'doi:' + doi.casefold()
@@ -38,8 +46,15 @@ def lookup(doi, cache):
                 pass
             time.sleep(0.5)
             return cached_request(db, key, url)
-    except (sqlite3.Error, OSError, HTTPException, ValueError, KeyError):
-        return None
+    except HTTPError as exc:
+        failure = {404: 'not_found', 429: 'rate_limited'}.get(exc.code, 'unavailable')
+    except (TimeoutError, URLError) as exc:
+        failure = 'timeout' if isinstance(getattr(exc, 'reason', exc), TimeoutError) else 'unavailable'
+    except (TypeError, ValueError, KeyError):
+        failure = 'invalid_response'
+    except (sqlite3.Error, OSError, HTTPException):
+        failure = 'unavailable'
+    return failure if explain else None
 
 
 def combine(text, reader, model, work):
@@ -161,7 +176,7 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                         or 'multiple DOI tokens' in reader['notes']):
                 doi = None
             if online and doi and doi not in pending:
-                pending[doi] = pool.submit(lookup, doi, cache)
+                pending[doi] = pool.submit(lookup, doi, cache, explain=True)
             try:
                 fields = None if engine == 'local' else extract(text, engine)
             except (ET.ParseError, HTTPError, ValueError):
@@ -175,8 +190,8 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         if transport_errors == len(texts):
             raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
                                   'or select the local parser.')
-        metadata = {doi: future.result() for doi, future in pending.items()}
-        metadata = {doi: work for doi, work in metadata.items() if valid_work(work)}
+        replies = {doi: future.result() for doi, future in pending.items()}
+        metadata = {doi: work for doi, work in replies.items() if valid_work(work)}
         rows = [combine(text, reader, fields, metadata.get(doi))
                 for text, reader, fields, doi in results]
     if online and search_titles:
@@ -200,6 +215,13 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 row['review'].append('Missing DOI could not be verified')
     for index, ((text, _, _, doi), row, observed) in enumerate(zip(results, rows, italics)):
         work = metadata.get(doi)
+        if doi in replies and work is None:
+            reply = replies[doi]
+            status = reply if isinstance(reply, str) and reply in LOOKUP_MESSAGES else 'unavailable'
+            row['lookup_error'] = status
+            if status in LOOKUP_MESSAGES:
+                row['review'] = [LOOKUP_MESSAGES[status] if r == 'DOI metadata unavailable' else r
+                                 for r in row['review']]
         if index in failures:
             row['extraction_error'] = failures[index]
             row['review'].append(failures[index])

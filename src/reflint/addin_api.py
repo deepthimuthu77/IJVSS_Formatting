@@ -165,12 +165,12 @@ class Handler(BaseHTTPRequestHandler):
                 (origin in (f'https://localhost:{port}', f'https://127.0.0.1:{port}')
                  or origin in getattr(self.server, 'word_origins', ())))
 
-    def reject_request(self):
+    def reject_request(self, status=403, message='Use the configured RefLint workspace.'):
         # Drain small requests before closing so Windows clients receive the error.
         length = self.headers.get('Content-Length', '')
         if length.isascii() and length.isdigit() and len(length) <= 5 and int(length) <= 65536:
             self.rfile.read(int(length))
-        return self._json(403, {'error': 'Use the configured RefLint workspace.'})
+        return self._json(status, {'error': message})
 
     def log_request(self, *args):
         # Do not log paths, query strings or manuscript identifiers.
@@ -234,9 +234,13 @@ class Handler(BaseHTTPRequestHandler):
                          ('application/json', 'application/octet-stream')):
             return self.reject_request()
         if self.web and route in ('/document', '/export'):
+            if self.headers.get_content_type() != 'application/octet-stream':
+                return self.reject_request(415, 'Send a binary Word document.')
             return self.document(route)
         if route not in ('/scan', '/proposals', '/extract'):
             return self._json(404, {'error': 'Not found'})
+        if self.headers.get_content_type() != 'application/json':
+            return self.reject_request(415, 'Send the scan request as JSON.')
         try:
             length = int(self.headers.get('Content-Length', '0'))
             if length <= 0 or length > MAX_BODY:
@@ -244,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise ValueError('A JSON object is required.')
+            if any(type(payload.get(flag, False)) is not bool for flag in ('online', 'search_titles')):
+                raise ValueError('Verification options must be true or false.')
             if route == '/extract':
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),
@@ -265,7 +271,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, scan(payload.get('paragraphs'), self.server.reference_type_fallback,
                                             self.server.doi_titles, individual=self.web))
             return self._json(200, {'proposals': propose(payload.get('references'), self.server.doi_cache)})
-        except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+        except (json.JSONDecodeError, UnicodeError, RecursionError):
+            return self._json(400, {'error': 'Invalid JSON. Check the request and scan again.'})
+        except (ValueError, TypeError, AttributeError) as exc:
             return self._json(400, {'error': str(exc)})
 
     def document(self, route):
@@ -277,6 +285,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get('Content-Length', '0'))
             size = int(self.headers.get('Selection-Bytes', '0'))
+            if (route == '/document' and size) or (route == '/export' and size <= 0):
+                return self.reject_request(400, 'Invalid edit selection length for this operation.')
             if not 0 < length - size <= MAX_FILE or not 0 <= size <= MAX_BODY:
                 raise ValueError('Document or selection is too large.')
             if route == '/document':
@@ -285,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(selections, list):
                 raise ValueError('Choose changes before exporting.')
             data = process(self.rfile.read(length-size), inspect, selections)
+        except (json.JSONDecodeError, UnicodeError, RecursionError):
+            return self._json(400, {'error': 'Invalid selection. Scan the document again.'})
         except (ValueError, TypeError, AttributeError, IndexError) as exc:
             return self._json(400, {'error': str(exc)})
         self.send_response(200)

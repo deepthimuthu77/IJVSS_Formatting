@@ -18,6 +18,26 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    @patch('reflint.pipeline.time.sleep')
+    @patch('reflint.pipeline.cached_request')
+    def test_lookup_failures_stay_distinct_and_never_change_an_identifier(self, request, sleep):
+        from urllib.error import HTTPError
+        for exc, expected, attempts in [
+            (HTTPError('test', 404, 'missing', {}, None), 'not_found', 1),
+            (HTTPError('test', 429, 'wait', {'Retry-After': '10'}, None), 'rate_limited', 1),
+            (TimeoutError(), 'timeout', 2),
+            (ValueError('invalid metadata'), 'invalid_response', 1),
+        ]:
+            request.reset_mock()
+            request.side_effect = exc
+            row, = review([CITED], 'local', ':memory:', online=True)
+            self.assertEqual(request.call_count, attempts)
+            self.assertEqual(row['lookup_error'], expected)
+            self.assertEqual(row['doi_status'], 'unavailable')
+            self.assertIn('doi', [entry['field'] for entry in row['review_fields']])
+            self.assertIn('Crossref', ' '.join(row['glassbox']['verification']))
+            self.assertEqual(row['plan']['text'], CITED)
+
     def test_isolate_bad_reference_and_protect_neighbours(self):
         from xml.etree.ElementTree import ParseError
         invalid = TEXT.replace('Road', 'Road\x02')
@@ -316,7 +336,7 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('Multiple DOI candidates', local[1]['review'])
         lookup.assert_not_called()
         matches = review([CITED, CITED], 'deep', None, True)
-        lookup.assert_called_once_with(DOI, None)
+        lookup.assert_called_once_with(DOI, None, explain=True)
         extract.assert_called_with(CITED, 'deep')
         self.assertEqual([r['doi_status'] for r in matches], ['matched', 'matched'])
 

@@ -261,6 +261,9 @@ Rule-only checks run locally. Online verification sends only extracted
 bibliographic query text to Crossref.
 The original manuscript is not uploaded to those services. Lookups have
 timeouts and a local cache. A failed lookup leaves verification unresolved.
+The review distinguishes an absent Crossref record, a timeout, a rate
+limit, unreadable metadata and an actual conflict. A missing Crossref
+record alone cannot establish that a DOI is invalid.
 
 ## Model fallback
 

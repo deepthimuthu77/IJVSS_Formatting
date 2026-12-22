@@ -119,6 +119,24 @@ class LocalWebTests(TestCase):
         self.assertEqual(response.status, 400)
         self.assertIn('Italics', json.load(response)['error'])
 
+    def test_http_request_contract_and_recovery(self):
+        for route, body, mime, extra, status in [
+            ('/scan', b'{}', 'octet-stream', {}, 415),
+            ('/document', b'{}', 'json', {}, 415),
+            ('/document', b'{}', 'octet-stream', {'Selection-Bytes': '1'}, 400),
+            ('/export', b'{}', 'octet-stream', {}, 400),
+            ('/extract', b'{"online": "false"}', 'json', {}, 400),
+            ('/extract', b'{"private reference"', 'json', {}, 400),
+            ('/extract', b'{"texts":["A. Roy. 2024. Example."],"engine":"local"}', 'json', {}, 200),
+        ]:
+            with self.subTest(route=route, status=status):
+                self.client.request('POST', route, body, {'Content-Type': 'application/'+mime, **extra})
+                response = self.client.getresponse()
+                data = response.read()
+                self.assertEqual(response.status, status, data)
+                self.assertEqual(response.getheader('Cache-Control'), 'no-store')
+                self.assertNotIn(b'private reference', data)
+
     def test_same_origin_offline_scan_and_export(self):
         self.client.request('GET', '/')
         self.assertIn(b'Paste text', self.client.getresponse().read())
