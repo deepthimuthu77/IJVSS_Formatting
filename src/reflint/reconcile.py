@@ -103,6 +103,9 @@ def journal_alias(printed, published):
 
 def journal_evidence(body, fields, work):
     tail = TAIL.search(body)
+    if not tail and work.get('article-number'):
+        tail = re.search(r'(?P<volume>\d+)(?:\((?P<issue>[^()]+)\))?[,;]\s*'
+                         r'(?P<pages>\d+)\.?$', body)
     if not tail or work.get('type') != 'journal-article':
         return False
     if not author_prefix(body, fields.get('authors') or []):
@@ -112,6 +115,8 @@ def journal_evidence(body, fields, work):
         return False
     for k in ('volume', 'issue', 'pages'):
         expected = str(work.get('page' if k == 'pages' else k) or '')
+        if k == 'pages' and tail[k].isdigit():
+            expected = str(work.get('article-number') or '')
         if not (expected.replace('\u2013', '-') == (tail[k] or '').replace('\u2013', '-')
                 == (fields.get(k) or '').replace('\u2013', '-')):
             return False
@@ -138,6 +143,7 @@ def proceedings_range(body, fields):
 def reconcile(text, extracted, work=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
+    fields.pop('article_number', None)
     reasons = []
     token = find_doi(text)
     doi = token.identifier if token else None
@@ -276,6 +282,10 @@ def reconcile(text, extracted, work=None):
         elif not proceedings_range(body, fields):
             reasons.append('Check publication type or locator')
     if fields.get('pages') and fields['pages'].strip().isdigit():
-        reasons.append('Check page versus article number')
+        if (status == 'matched' and str(work.get('article-number')) == fields['pages']
+                and journal_evidence(body, fields, work) and not reasons):
+            fields['article_number'] = fields['pages']
+        else:
+            reasons.append('Check page versus article number')
     return {'fields': fields, 'doi_status': status, 'review': reasons,
             'recovered_fields': [k for k, v in fields.items() if extracted.get(k) != v]}

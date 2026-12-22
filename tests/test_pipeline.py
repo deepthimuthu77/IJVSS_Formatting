@@ -18,6 +18,16 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_provider_article_number_requires_exact_digits(self):
+        text = CITED.replace('45-53', '012034')
+        raw = dict(FIELDS, pages='12034')
+        work = dict(WORK, page=None, **{'article-number': '012034'})
+        result = reconcile(text, raw, work)
+        self.assertEqual(result['fields']['article_number'], '012034')
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(text, result['fields'], work)['recovered_fields'])
+        self.assertTrue(reconcile(text, raw, dict(work, **{'article-number': '12034'}))['review'])
+
     def test_complete_journal_names(self):
         fields = dict(FIELDS, venue='J. Global Optim.')
         text = CITED.replace('IEEE Access', fields['venue'])
