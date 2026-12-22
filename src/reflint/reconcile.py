@@ -130,6 +130,21 @@ def reconcile(text, extracted, work=None):
             reasons.append('Multiple DOI candidates')
     elif fields.get('doi'):
         reasons.append('Unconfirmed DOI')
+    numeric = re.search(r',\s*(\d[\d ]*)(?:\((\d+)\))?[,;:]\s*'
+                        r'(\d[\d ]*)[-\u2013](\d[\d ]*)\.?$', body)
+    if (numeric and fields.get('venue')
+            and key(body[:numeric.start()]).endswith(key(fields['venue']))
+            and any(' ' in (v or '').strip() for v in numeric.groups())):
+        volume, issue, first, last = [(v or '').replace(' ', '') for v in numeric.groups()]
+        pages = first + '-' + last
+        if (len(first) <= 7 and len(last) <= 7 and int(first) <= int(last)
+                and len(volume) <= 4 and work and doi
+                and (work.get('DOI') or '').casefold() == doi.casefold()
+                and str(work.get('volume')) == volume and str(work.get('issue') or '') == issue
+                and str(work.get('page')).replace('\u2013', '-') == pages
+                and key((work.get('title') or [''])[0]) == key(fields.get('title'))
+                and fields.get('title')):
+            fields.update(volume=volume, issue=issue or None, pages=pages)
     locator = re.search(r',\s*(0\d+)\.?$', body)
     if locator and fields.get('pages') and fields['pages'].isdigit():
         if locator[1].lstrip('0') == fields['pages'].lstrip('0'):

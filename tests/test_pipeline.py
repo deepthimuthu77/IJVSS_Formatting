@@ -18,6 +18,14 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_fragmented_range_needs_corroboration(self):
+        text = CITED.replace('45-53', '4 5-53')
+        raw = dict(FIELDS, pages='4-5')
+        result = reconcile(text, raw, WORK)
+        self.assertEqual(result['fields']['pages'], '45-53')
+        self.assertFalse(reconcile(text, result['fields'], WORK)['recovered_fields'])
+        self.assertEqual(reconcile(text, raw, dict(WORK, page='42-53'))['fields']['pages'], '4-5')
+
     def test_split_year_requires_author_and_title(self):
         text = TEXT.replace('2024', '20 24')
         result = reconcile(text, dict(FIELDS, year=None))
