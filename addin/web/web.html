@@ -17,7 +17,7 @@
 <main class="wrap">
   <div id="setup">
     <h1>Review references</h1>
-    <p class="lead">Check IJVSS formatting and publication details, then choose what to change.</p>
+    <p class="lead">Check IJVSS formatting, verify publication details and download a corrected copy.</p>
     <div class="start">
       <section class="panel input" aria-label="Reference input">
         <div class="switch" role="group" aria-label="Input method">
@@ -38,7 +38,7 @@
             <button id="choose">Choose files</button>
           </div>
           <ul id="filenames" aria-label="Selected files"></ul>
-          <p class="hint">Use a separate <b>References</b> heading and one reference per paragraph.</p>
+          <p class="hint">Use a <b>References</b> heading and one citation per paragraph.</p>
         </div>
         <div id="paste" hidden>
           <label for="text" class="label">References</label>
@@ -55,10 +55,11 @@
   <option value="crf">RefLint + GROBID CRF</option>
   <option value="deep">RefLint + GROBID deep learning</option>
 </select>
-<p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
+<p class="hint" id="engine-hint">Runs on this computer. No additional setup needed.</p>
+<h3>Verification</h3>
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
 <label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also search by title for missing DOIs</label>
-<p class="hint">Online checks send the selected details to Crossref and cache results locally.</p>
+<p class="hint" id="privacy-note">Offline by default. Online checks send selected details to Crossref and cache results locally.</p>
         <button id="scan" class="primary">Scan references</button>
         <p class="hint">Read-only scan. Your original stays untouched.</p>
       </section>
@@ -70,6 +71,7 @@
     <div class="row session-top">
       <div><button id="restart" class="link">← Back to input</button><h1 id="review-heading" tabindex="-1">Reference review</h1>
       <p class="hint" id="info"></p></div>
+      <div class="reading-progress"><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
       <div class="row"><button id="report">Export report</button><button id="download" class="primary">Download copy</button></div>
     </div>
     <div class="row batch"><label id="document-picker" hidden>Document<select id="document"></select></label>

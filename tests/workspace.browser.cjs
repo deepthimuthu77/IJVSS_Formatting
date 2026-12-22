@@ -48,6 +48,7 @@ test('keyboard review, safe selection, filtering and download', async t => {
   await page.click('.evidence summary');
   await check(page);
   await page.getByText('Mark reviewed').click();
+  assert.equal(await page.innerText('#reviewed-count'), '1 of 5 reviewed');
   assert.equal(await page.innerText('#current'), 'Reference 5');
   await page.fill('#query', 'nonexistent');
   assert.match(await page.innerText('#detail'), /No matching/);
@@ -70,8 +71,30 @@ test('Word upload, per-reference approval, rescan and original are independent',
   await page.goto(url);
   await page.setInputFiles('#files', {name: 'Synthetic.docx', mimeType: 'application/octet-stream', buffer});
   await page.click('#scan');
-  await page.getByText('Select all proposed edits for this reference').click();
+  await page.getByRole('button', {name: 'Select all proposed edits for this reference'}).click();
   assert.match(await page.innerText('#preview'), /2024\. Road safety, IEEE Access, 12\(2\)/);
+  await page.getByRole('button', {name: /^Deselect all/}).click();
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+  await page.getByRole('button', {name: /^Select all proposed/}).click();
+  let invalidDownloads = 0;
+  const recordDownload = () => invalidDownloads++;
+  page.on('download', recordDownload);
+  await page.route('**/export', route => route.fulfill({status: 200, contentType: 'text/html', body: 'Not a document'}), {times: 1});
+  await page.click('#download');
+  await page.getByText(/server did not return a Word file/).waitFor();
+  await page.route('**/export', route => route.fulfill({body: buffer,
+    contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}), {times: 1});
+  await page.click('#download');
+  await page.getByText(/does not match the selected changes/).waitFor();
+  assert.equal(invalidDownloads, 0);
+  page.off('download', recordDownload);
+  const protectedCopy = await page.evaluate(() => {
+    const original = {paragraph_index: 1, text: 'A😀', italics: [false, true],
+      links: ['https://doi.org/10.1234/test'], extraction: {glassbox: {operations: []}}};
+    return [matchesSelection(original, original), matchesSelection(original, {...original, links: []}),
+      matchesSelection(original, {...original, italics: [false, false]})];
+  });
+  assert.deepEqual(protectedCopy, [true, false, false]);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
   assert.equal(download.suggestedFilename(), 'Synthetic-reviewed.docx');
   await page.waitForSelector('#inspect-copy');
@@ -119,6 +142,15 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await page.waitForSelector('#current');
   assert.match(await page.innerText('.citation'), /2024,/);
   assert.equal(await page.locator('#results li').count(), 1);
+  assert.ok(await page.locator('.operation button').first().evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  await page.click('#browse');
+  assert.ok(await page.isVisible('#queue'));
+  await page.fill('#query', 'no match');
+  await page.getByText('Clear filters').click();
+  await check(page);
+  await page.locator('#ref-1').press('Enter');
+  assert.ok(await page.isHidden('#queue'));
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'current');
   await check(page);
   await page.getByText('Apply fix', {exact: true}).click();
   await page.waitForFunction(() => document.querySelector('.citation')?.textContent.includes('2024.'));
@@ -136,4 +168,26 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await page.getByText('Apply DOI correction').click();
   await page.waitForFunction(id => document.querySelector('.citation')?.textContent.endsWith(id), doi);
   assert.equal(await page.evaluate(() => window.testLink), doi);
+});
+
+test('failed services and cancellation preserve the input for retry', async t => {
+  const page = await open(t, 375);
+  await page.goto(url);
+  await page.click('#example');
+  const original = await page.inputValue('#text');
+  await page.route('**/extract', route => route.fulfill({status: 503, contentType: 'text/html', body: 'Service error'}), {times: 1});
+  await page.click('#scan');
+  await page.getByText(/HTTP 503/).waitFor();
+  assert.equal(await page.inputValue('#text'), original);
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/extract', async route => { await pending; await route.abort(); }, {times: 1});
+  await Promise.all([page.waitForRequest('**/extract'), page.click('#scan')]);
+  await page.click('#cancel');
+  release();
+  await page.getByText(/Scan cancelled/).waitFor();
+  assert.equal(await page.inputValue('#text'), original);
+  await page.click('#scan');
+  await page.waitForSelector('#current');
+  await check(page);
 });

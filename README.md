@@ -60,8 +60,11 @@ Word for the web. Open a manuscript and select **Scan References**. The
 document should have a standalone `References` heading and one reference per
 paragraph.
 
-The pane can apply safe corrections, refresh highlights, clear RefLint markup,
-and navigate to each affected reference. Scans start read-only. Select an
+The pane opens the first reference directly. Choose **Browse references**
+to search or filter the list, then press Enter on a reference to return to
+its details. The progress bar counts references marked reviewed. The pane
+can apply safe corrections, refresh highlights, clear RefLint markup,
+and navigate to each affected reference. Scans start read-only. Select a
 proposed edit to apply it and rescan. Bulk punctuation
 correction is opt-in under **Scan settings**. Complex Word runs can require
 manual editing. The shared parser works with the optional classifier disabled.
@@ -198,7 +201,9 @@ The HTTPS Word server and hosted configurations do not serve upload routes.
    RefLint preserves other links and refuses overlapping changes. Fields,
    annotations, tracked edits and mixed styles can require a manual edit.
    Check inherited styles and references inside tables in Word.
-5. The workspace rescans the copy with the same lookup settings. Select
+5. Before download, the workspace reopens the copy and checks the text,
+   paragraph positions, italics and link targets against your selections.
+   It then rescans the copy with the same lookup settings. Select
    **Review the downloaded copy** to see remaining work. The document
    picker keeps the original and the rescanned copy separate.
 6. **Export report** saves the references, evidence and selections as JSON.

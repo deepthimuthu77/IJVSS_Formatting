@@ -15,9 +15,12 @@
 </head>
 <body class="word">
 <main>
-  <div class="brand"><img src="/icon.svg" alt="" width="35" height="35">RefLint <span>IJVSS</span></div>
+  <div class="pane-header row"><div class="brand"><img src="/icon.svg" alt="" width="28" height="28">RefLint <span>IJVSS</span></div>
+    <span id="mode" class="badge">Offline</span></div>
   <h1>Reference review</h1>
-  <details class="panel controls">
+  <p class="hint intro">Use a References heading and one citation per paragraph. Scan first, then choose which changes to apply.</p>
+  <div class="scan-row">
+  <details class="panel controls" id="settings">
     <summary>Scan settings</summary>
     <label for="engine" class="label">Reference parser</label>
 <select id="engine">
@@ -32,9 +35,11 @@
     <label><input id="auto-minor" type="checkbox" autocomplete="off">Apply safe punctuation during the scan</label>
   </details>
   <button id="scan" class="primary" disabled>Scan references</button>
+  </div>
   <p id="status" role="status">Connecting to Word…</p>
+  <div class="word-tools">
   <details id="markup-tools" class="panel controls" hidden>
-    <summary>Document highlights</summary>
+    <summary>Highlights</summary>
     <div class="row">
       <button id="apply" disabled>Apply markup</button>
       <button id="clear-markup" disabled>Clear RefLint markup</button>
@@ -48,10 +53,13 @@
     <p id="lookup-status" role="status"></p>
     <div id="proposal-list"></div>
   </details>
+  </div>
   <section id="review-tools" aria-label="Review workspace" hidden>
+  <div class="reading-progress"><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
+  <button id="browse" aria-expanded="false" aria-controls="queue summary">Browse references</button>
   <div id="summary" role="group" aria-label="Filter references"></div>
   <div class="split">
-    <section class="queue panel" aria-label="Reference list">
+    <section id="queue" class="queue panel" aria-label="Reference list">
       <div class="filters">
         <input type="search" id="query" aria-label="Search references" placeholder="Search references…">
         <select id="narrow" aria-label="Filter by field or finding"></select>

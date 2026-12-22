@@ -97,13 +97,16 @@ test('the pane switches engines between scans and keeps Crossref opt-in', async 
   const scope = vm.createContext({
     window: {Office: office}, Office: office, setTimeout() {}, AbortSignal,
     document: {getElementById(id) {
-      if (!elements.has(id)) elements.set(id, {addEventListener(event, handler) {this[event] = handler;}});
+      if (!elements.has(id)) elements.set(id, {classList: {toggle() {}},
+        addEventListener(event, handler) {this[event] = handler;}});
       return elements.get(id);
     }},
     async fetch(path, options) {
       assert.equal(path, '/extract');
       requests.push(JSON.parse(options.body));
-      return {ok: true, json: async () => ({results: [{review: ['Check names']}]})};
+      return {ok: true, headers: {get: () => 'application/json'},
+        json: async () => ({results: [{review: ['Check names'],
+          glassbox: {operations: [], verification: ['Check names']}}]})};
     }
   });
   vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
@@ -115,7 +118,12 @@ test('the pane switches engines between scans and keeps Crossref opt-in', async 
     select.value = model;
     select.change();
     assert.equal(elements.get('online').checked, false);
-    if (model === 'deep') elements.get('online').checked = true;
+    assert.equal(elements.get('mode').textContent, 'Offline');
+    if (model === 'deep') {
+      elements.get('online').checked = true;
+      elements.get('online').change();
+      assert.equal(elements.get('mode').textContent, 'Crossref');
+    }
     const data = {references: [{text: 'reference', findings: []}], summary: {warnings: 0}};
     await scope.extractReferences(data);
     assert.equal(data.summary.warnings, 1);

@@ -3,15 +3,22 @@ const button = document.getElementById('scan');
 const engine = document.getElementById('engine');
 const online = document.getElementById('online');
 const searchTitles = document.getElementById('search-titles');
+function updateModeBadge() {
+  const mode = document.getElementById('mode');
+  mode.textContent = online.checked ? (isBrowser ? 'Crossref enabled' : 'Crossref') : 'Offline';
+  mode.classList.toggle('online', online.checked);
+}
 online.addEventListener('change', () => {
   document.getElementById('search-option').hidden = !online.checked;
   searchTitles.checked = false;
+  updateModeBadge();
 });
 engine.addEventListener('change', () => {
   document.getElementById('online-option').hidden = !engine.value;
   online.checked = false;
   searchTitles.checked = false;
   document.getElementById('search-option').hidden = true;
+  updateModeBadge();
 });
 const statusLine = document.getElementById('status');
 const summary = document.getElementById('summary');
@@ -28,6 +35,21 @@ let filter = 'all';
 let activeReference = null;
 let working = false;
 let canMarkup = false;
+
+async function readReply(response) {
+  let payload;
+  if (response.headers.get('Content-Type')?.includes('application/json')) {
+    try { payload = await response.json(); }
+    catch (error) {
+      if (error.name === 'AbortError' || error.name === 'TimeoutError') throw error;
+    }
+  }
+  if (!response.ok || !payload || typeof payload !== 'object') {
+    throw new Error(payload?.error || 'RefLint could not read the server response (HTTP ' +
+      response.status + '). Check the service and retry.');
+  }
+  return payload;
+}
 
 function matchesFilter(ref, category) {
   if (category === 'done') return Boolean(ref.done);
@@ -128,10 +150,12 @@ async function extractReferences(data, paragraphs = [], controller = null) {
         })}),
       signal: controller ? AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]) : AbortSignal.timeout(240000)
     });
-    const payload = await response.json();
+    const payload = await readReply(response);
     if (controller) document.getElementById('meter').value = offset + batch.length;
-    if (!response.ok) throw new Error(payload.error || 'Extraction failed');
-    if (payload.results.length !== batch.length) throw new Error('Incomplete extraction. Rescan the references.');
+    if (!Array.isArray(payload.results) || payload.results.length !== batch.length ||
+        payload.results.some(row => !row?.glassbox || !Array.isArray(row.glassbox.operations))) {
+      throw new Error('Incomplete extraction. Rescan the references.');
+    }
     batch.forEach((ref, index) => {
       const paragraph = paragraphs[ref.paragraph_index];
       if (paragraph?.links) ref.links = paragraph.links;

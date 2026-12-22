@@ -4,6 +4,28 @@ const pageSize = 25;
 let page = 0;
 let visible = [];
 
+function browseList(open, focus = false) {
+  const button = byId('browse');
+  if (!button) return;
+  if (focus && !open && !byId('current')) {
+    resetView();
+    renderSummary();
+    render();
+  }
+  button.setAttribute('aria-expanded', String(open));
+  button.textContent = open ? 'Return to reference' : 'Browse references';
+  byId('queue').hidden = summary.hidden = !open;
+  byId('detail').hidden = open;
+  if (focus) (open ? byId('query') : byId('current') || button).focus();
+}
+
+byId('browse')?.addEventListener('click', () => browseList(byId('queue').hidden, true));
+byId('review-tools').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && byId('browse') && !byId('queue').hidden && !byId('query').value) {
+    browseList(false, true);
+  }
+});
+
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text != null) node.textContent = text;
@@ -19,6 +41,7 @@ function control(label, handler, style) {
 }
 
 function resetView() {
+  browseList(false);
   filter = 'all';
   page = 0;
   activeReference = null;
@@ -36,8 +59,13 @@ function resetView() {
 
 function renderSummary() {
   byId('review-tools').hidden = !lastScan;
+  document.body.classList.toggle('reviewing', Boolean(lastScan));
   summary.replaceChildren();
   if (!lastScan) return;
+  const reviewed = lastScan.references.filter(ref => ref.done).length;
+  byId('reviewed-meter').max = lastScan.references.length;
+  byId('reviewed-meter').value = reviewed;
+  byId('reviewed-count').textContent = reviewed + ' of ' + lastScan.references.length + ' reviewed';
   for (const [key, label] of [['all', 'All'], ['manual', 'Needs review'], ['formatting', 'Formatting'],
     ['verification', 'Verification'], ['changes', 'Changes'], ['done', 'Reviewed']]) {
     const count = lastScan.references.filter(ref => matchesFilter(ref, key)).length;
@@ -63,6 +91,7 @@ function openReference(index) {
   if (!visible[index]) return;
   page = Math.floor(index / pageSize);
   activeReference = visible[index].reference_number;
+  browseList(false);
   render();
   byId('current')?.focus();
 }
@@ -86,8 +115,13 @@ function render() {
   byId('queue-count').textContent = rows.length ? (first + 1) + '–' + (first + rows.length) +
     ' of ' + visible.length : 'No matches';
   if (!current) {
-    detail.append(element('h2', 'No matching references'), element('p', 'Try a different filter or search.'),
-      control('Clear filters', () => { resetView(); renderSummary(); render(); byId('query').focus(); }));
+    const target = isBrowser ? detail : element('li', null, 'empty');
+    target.append(element('h2', 'No matching references'), element('p', 'Try a different filter or search.'),
+      control('Clear filters', () => { resetView(); renderSummary(); render(); browseList(true); byId('query').focus(); }));
+    if (!isBrowser) {
+      results.append(target);
+      browseList(true);
+    }
     return;
   }
   rows.forEach((ref, index) => {
@@ -96,11 +130,13 @@ function render() {
     const title = ref.extraction?.fields.title || ref.text;
     const select = control('', () => openReference(first + index));
     select.id = 'ref-' + ref.reference_number;
+    if (isBrowser && box?.operations.some(o => o.selected)) select.dataset.selected = 'true';
     if (ref === current) select.setAttribute('aria-current', 'true');
     const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
-    const label = ref.done ? 'Reviewed' : ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
+    const label = ref.done ? 'Reviewed' : ref.protected ? 'Read only' :
+      ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
       box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
-    meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : 'attention'));
+    meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : label === 'Changes' ? 'actionable' : 'attention'));
     select.append(meta, element('span', title, 'ref-title'));
     li.append(select);
     results.append(li);
@@ -145,7 +181,7 @@ function preview(ref) {
   if (!parts.some(p => p.changed) || !isBrowser) {
     const plan = ref.extraction?.plan;
     if (!plan?.changes || ref.protected) return;
-    area.append(element('h3', 'Proposed reference'));
+    area.append(element('h3', 'Proposed reference', 'caption'));
     const text = element('p', null, 'citation');
     const chars = Array.from(plan.text);
     let offset = 0;
@@ -155,10 +191,9 @@ function preview(ref) {
     }
     text.append(chars.slice(offset).join(''));
     area.append(text);
-    if (isBrowser) area.append(element('p', 'Select changes below to include them in your copy.', 'hint'));
     return;
   }
-  area.append(element('h3', 'Selected changes'));
+  area.append(element('h3', 'Selected changes', 'caption'));
   const text = element('p', null, 'citation');
   for (const part of parts) {
     const node = element(part.italic ? 'em' : 'span', part.text, part.changed ? 'changed' : '');
@@ -174,7 +209,9 @@ function operationLine(ref, op) {
     preview: op.change ? 'Approval required' : 'Preview only', review: 'Manual check'};
   const finding = ref.findings.find(f => f.rule_id === op.rule && f.start === op.start);
   message.append(element('strong', finding?.message || op.reason));
-  if (finding && finding.message !== op.reason) message.append(element('p', op.reason, 'hint'));
+  if (finding && finding.message !== op.reason && !op.rule.endsWith('_ITALICS')) {
+    message.append(element('p', op.reason, 'hint'));
+  }
   if (op.edit || op.replacement != null) {
     const diff = element('p', null, 'diff');
     diff.append(element('del', op.edit?.before ?? (op.original || 'Missing')), ' → ',
@@ -183,8 +220,8 @@ function operationLine(ref, op) {
   } else if (op.original) message.append(element('p', '“' + op.original + '”', 'snippet'));
   if (!op.change && finding?.suggestion) message.append(element('p', finding.suggestion, 'hint'));
   const manual = op.manual_only || (op.action === 'approve' && !op.change);
-  message.append(element('small', (manual ? 'Edit manually in Word' : wording[op.action]) +
-    ' · ' + op.rule.toLowerCase().replaceAll('_', ' ')));
+  if (op.change?.previous_url) message.append(element('p', 'Current target · ' + op.change.previous_url, 'hint'));
+  message.append(element('small', manual || ref.protected ? 'Edit manually in Word' : wording[op.action]));
   if (isBrowser && op.change && !ref.protected) {
     const label = element('label');
     const input = element('input');
@@ -237,6 +274,12 @@ function fieldEvidence(extraction) {
     list.append(row);
   }
   panel.append(list);
+  const decisions = extraction.glassbox.operations.filter(op => op.change);
+  if (decisions.length) {
+    panel.append(element('h3', 'Edit evidence'));
+    for (const op of decisions) panel.append(element('p',
+      op.rule.replaceAll('_', ' ').toLowerCase() + ' · ' + op.source + ' · ' + op.confidence + ' confidence', 'hint'));
+  }
   if (extraction.reader?.notes.length) panel.append(element('p', 'Parser notes · ' + extraction.reader.notes.join(', ')));
   if (extraction.reader?.fields.source) panel.append(element('p', 'Source · ' + extraction.reader.fields.source));
   if (extraction.reader?.fields.location) panel.append(element('p', 'Location · ' + extraction.reader.fields.location));
@@ -250,28 +293,38 @@ function renderDetail(ref, index) {
   const detail = byId('detail');
   const extraction = ref.extraction;
   const box = extraction?.glassbox;
-  const head = element('div', null, 'row');
+  const head = element('div', null, 'row entry-nav');
   const heading = element('h2', 'Reference ' + ref.reference_number);
   heading.tabIndex = -1;
   heading.id = 'current';
-  const previous = control('‹ Previous', () => openReference(index-1));
-  const next = control('Next ›', () => openReference(index+1));
+  const previous = control(isBrowser ? '‹ Previous' : '‹', () => openReference(index-1));
+  const next = control(isBrowser ? 'Next ›' : '›', () => openReference(index+1));
+  previous.setAttribute('aria-label', 'Previous reference');
+  next.setAttribute('aria-label', 'Next reference');
   previous.disabled = index === 0;
   next.disabled = index + 1 >= visible.length;
   head.append(heading, previous, next);
   const back = control('Back to list', () => byId('ref-' + activeReference).focus(), 'link back');
-  detail.append(back, head);
+  if (isBrowser) detail.append(back);
+  detail.append(head);
   const layout = extraction?.plan?.template;
   const type = layout && layout !== 'unknown' ? layout :
     ref.reference_type === 'unknown' ? extraction?.reader?.kind || 'unknown' : ref.reference_type;
   const hint = ref.reference_type_source === 'ml' ? ' · ML suggestion' :
     ref.reference_type === 'unknown' && type !== 'unknown' ? ' · Parser suggestion' : '';
-  detail.append(element('p', type + hint + ' · ' + lastScan.engine, 'hint type'));
+  const info = element('div', null, 'row entry-info');
+  info.append(element('span', type + hint, 'type'));
+  if (!isBrowser) info.append(element('span', lastScan.engine, 'hint'));
+  detail.append(info);
   const original = element('p', null, 'citation');
   for (const part of transformed({text: ref.text, italics: ref.italics})) {
     original.append(element(part.italic ? 'em' : 'span', part.text));
   }
-  detail.append(original);
+  const compare = element('div', null, 'compare');
+  const source = element('div');
+  source.append(element('h3', 'Original', 'caption'), original);
+  compare.append(source);
+  detail.append(compare);
   if (ref.protected) detail.append(element('p', ref.protected, 'notice'));
   if (!isBrowser) detail.append(control('Go to reference in Word', async () => {
     try { await jumpToReference(ref); }
@@ -280,7 +333,7 @@ function renderDetail(ref, index) {
   const changes = element('div');
   changes.id = 'preview';
   changes.setAttribute('aria-live', 'polite');
-  detail.append(changes);
+  compare.append(changes);
   if (!box) {
     detail.append(element('p', 'Extraction incomplete. Rescan with the local parser.', 'notice'));
     for (const f of ref.findings) detail.append(element('p', f.message));
@@ -289,14 +342,26 @@ function renderDetail(ref, index) {
   preview(ref);
   const formatting = element('section', null, 'lane');
   const ops = box.operations.filter(op => !['linked', 'skip'].includes(op.action));
-  formatting.append(element('h3', 'Formatting · ' + ops.length));
+  const tools = element('div', null, 'row lane-header');
+  tools.append(element('h3', 'Formatting · ' + ops.length));
+  formatting.append(tools);
   if (isBrowser && !ref.protected && ops.filter(op => op.change).length > 1) {
-    formatting.append(control('Select all proposed edits for this reference', () => {
-      for (const op of ops) if (op.change) op.selected = true;
+    const toggle = control('', () => {
+      const select = ops.some(op => op.change && !op.selected);
+      for (const op of ops) if (op.change) op.selected = select;
       updateSelection();
       render();
-      byId('current').focus();
-    }, 'link'));
+      (byId('choose-entry') || byId('current') || byId('narrow')).focus();
+    }, 'link');
+    toggle.id = 'choose-entry';
+    function updateLabel() {
+      const all = ops.every(op => !op.change || op.selected);
+      toggle.textContent = all ? 'Deselect all' : 'Select all';
+      toggle.setAttribute('aria-label', toggle.textContent + ' proposed edits for this reference');
+    }
+    formatting.addEventListener('change', updateLabel);
+    updateLabel();
+    tools.append(toggle);
   }
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
@@ -305,8 +370,10 @@ function renderDetail(ref, index) {
   const doi = {matched: 'DOI matched', unavailable: extraction.lookup_enabled ? 'DOI metadata unavailable' :
     'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
     conflict: 'DOI conflict'};
-  verify.append(element('p', extraction.decisions.doi === 'unresolved' ?
-    'DOI requires manual review' : extraction.search_status ? 'No DOI printed' : doi[extraction.doi_status], 'hint'));
+  if (!extraction.lookup_error || extraction.lookup_error === 'unavailable') {
+    verify.append(element('p', extraction.decisions.doi === 'unresolved' ?
+      'DOI requires manual review' : extraction.search_status ? 'No DOI printed' : doi[extraction.doi_status], 'hint'));
+  }
   for (const task of box.verification) {
     if (task !== 'DOI metadata unavailable') verify.append(element('p', task, 'attention'));
   }

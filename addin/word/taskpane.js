@@ -13,6 +13,7 @@ async function jumpToReference(ref) {
 }
 
 function updateActions() {
+  if (working) statusLine.classList.remove('success');
   document.getElementById('auto-minor').disabled = working;
   document.getElementById('review-tools').inert = working;
   button.disabled = working;
@@ -197,8 +198,7 @@ lookupButton?.addEventListener('click', async () => {
         extraction: {doi_status: ref.extraction?.doi_status, review: ref.extraction?.review}
       }))}), signal: AbortSignal.timeout(180000)
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || `DOI lookup failed (${response.status}).`);
+    const data = await readReply(response);
     renderProposals(data.proposals);
   } catch (error) { lookupStatus.textContent = error.message; }
   finally { working = false; updateActions(); }
@@ -300,10 +300,15 @@ async function readReferences(context) {
   return paragraphs;
 }
 
-if (!isBrowser) button.addEventListener('click', () => scanWord());
+if (!isBrowser) {
+  button.addEventListener('click', () => scanWord());
+}
 
 async function scanWord(resume) {
   const previous = lastScan;
+  byId('settings').open = false;
+  corrections.open = false;
+  markupTools.open = false;
   working = true;
   lastScan = null;
   proposalList.replaceChildren();
@@ -326,8 +331,7 @@ async function scanWord(resume) {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
       });
-      data = await response.json();
-      if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
+      data = await readReply(response);
       if (engine.value) {
         try { await extractReferences(data, paragraphs); }
         catch (error) {
@@ -366,20 +370,21 @@ async function scanWord(resume) {
       activeReference = resume;
       page = Math.floor((resume - 1) / pageSize);
     }
-    button.textContent = 'Rescan references';
+    button.textContent = 'Rescan';
     renderSummary();
     render();
     const suggestions = data.summary.ml_suggestions || 0;
-    statusLine.textContent = suggestions
-      ? `Scan complete. ML suggested ${suggestions} reference type${suggestions === 1 ? '' : 's'} for review.`
-      : 'Scan complete.';
+    const total = data.references.length;
+    statusLine.textContent = total + (total === 1 ? ' reference scanned.' : ' references scanned.');
+    if (suggestions) statusLine.textContent += ' Suggested types to check · ' + suggestions + '.';
     if (corrected) statusLine.textContent += ` Applied and rescanned ${corrected} punctuation corrections.`;
     if (skipped.size) statusLine.textContent += ' Skipped ' + skipped.size + ' references that could not be edited safely.';
+    statusLine.classList.toggle('success', !extractionError && !skipped.size);
     if (extractionError) {
       statusLine.textContent += ` Extraction incomplete. ${extractionError}`;
     } else if (data.engine) {
       const pending = data.references.filter(ref => matchesFilter(ref, 'manual')).length;
-      statusLine.textContent += ` ${pending} references need human review.`;
+      statusLine.textContent += ' ' + pending + (pending === 1 ? ' needs review.' : ' need review.');
     }
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;

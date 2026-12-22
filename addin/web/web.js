@@ -65,8 +65,17 @@ byId('example').onclick = () => {
   textInput.focus();
 };
 function updateMode() {
-  byId('mode').textContent = online.checked ? 'Crossref enabled' : 'Offline';
+  byId('engine-hint').textContent = {
+    local: 'Runs on this computer. No additional setup needed.',
+    crf: 'Uses less memory. Start the local GROBID CRF service before scanning.',
+    deep: 'Uses more memory. Start the local GROBID deep learning service before scanning.'
+  }[engine.value];
+  byId('privacy-note').textContent = online.checked
+    ? (searchTitles.checked ? 'Printed DOIs and eligible titles' : 'Printed DOIs') +
+      ' go to Crossref. Results are cached locally.'
+    : 'Offline by default. Online checks send selected details to Crossref and cache results locally.';
 }
+searchTitles.addEventListener('change', updateMode);
 engine.addEventListener('change', updateMode);
 online.addEventListener('change', updateMode);
 online.checked = searchTitles.checked = false;
@@ -89,6 +98,11 @@ function selectedOps(ref) {
 }
 
 function updateSelection() {
+  for (const row of results.querySelectorAll('button')) {
+    const ref = lastScan.references[Number(row.id.slice(4)) - 1];
+    if (ref && selectedOps(ref).length) row.dataset.selected = 'true';
+    else delete row.dataset.selected;
+  }
   const count = lastScan.references.reduce((sum, ref) => sum + selectedOps(ref).length, 0);
   byId('selected').textContent = count + (count === 1 ? ' change selected' : ' changes selected');
   byId('reset-selection').disabled = !count;
@@ -121,6 +135,7 @@ byId('restart').onclick = () => {
   results.replaceChildren();
   byId('detail').replaceChildren();
   byId('session').hidden = byId('review-tools').hidden = true;
+  document.body.classList.remove('reviewing');
   statusLine.textContent = '';
   scanSettings.hidden = false;
   button.focus();
@@ -132,12 +147,12 @@ async function readInput(file, signal, pasted = textInput.value) {
   const lines = file ? [] : pasted.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (!file && /^references\s*[:.]?$/i.test(lines[0])) lines.shift();
   const response = await fetch(file ? '/document' : '/scan', {
-    method: 'POST', signal,
+    method: 'POST', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
     headers: {'Content-Type': file ? 'application/octet-stream' : 'application/json'},
     body: file || JSON.stringify({paragraphs: ['References', ...lines]})
   });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Could not read these references.');
+  const data = await readReply(response);
+  if (!Array.isArray(data.references) || !data.references.length) throw new Error('No references returned. Check the References heading.');
   return data;
 }
 
@@ -170,7 +185,9 @@ button.onclick = async () => {
         picker.add(new Option(name, String(reports.length - 1)));
       } catch (error) {
         if (running.signal.aborted) throw error;
-        failures.push(name + ' — ' + (error instanceof TypeError ? 'Cannot reach RefLint. Check the local server.' : error.message));
+        const message = error.name === 'TimeoutError' ? 'Scan timed out. Check the service or retry with the local parser.' :
+          error instanceof TypeError ? 'Cannot reach RefLint. Check the local server.' : error.message;
+        failures.push(name + ' — ' + message);
       }
     }
     statusLine.textContent = failures.join(' ');
@@ -232,12 +249,29 @@ byId('inspect-copy').onclick = () => {
   byId('review-heading').focus();
 };
 
-async function verifyCopy(data, file, name, text) {
+function matchesSelection(original, actual) {
+  const parts = transformed(original);
+  if (actual.text !== parts.map(p => p.text).join('').trim()) return false;
+  if (!original.italics) return true;
+  if (original.paragraph_index !== actual.paragraph_index) return false;
+  const flags = parts.flatMap(p => Array.from(p.text, () => Boolean(p.italic)));
+  if (!actual.italics || actual.italics.length !== flags.length ||
+      flags.some((italic, i) => actual.italics[i] !== italic)) return false;
+  const links = [...original.links];
+  for (const {change} of selectedOps(original)) {
+    if (change.previous_url) links[links.indexOf(change.previous_url)] = change.url;
+    else if (change.url) links.push(change.url);
+  }
+  return links.length === actual.links?.length && links.every((url, i) => actual.links[i] === url);
+}
+
+async function verifyCopy(data, file, name, text, onValidated) {
   const copy = await readInput(file, undefined, text);
   if (copy.references.length !== data.references.length || copy.references.some((ref, index) =>
-    ref.text !== transformed(data.references[index]).map(part => part.text).join('').trim())) {
+    !matchesSelection(data.references[index], ref))) {
     throw new Error('The copy does not match the selected changes. Check the original.');
   }
+  onValidated();
   await extractReferences(copy);
   const applied = data.references.flatMap(ref => selectedOps(ref).map(op =>
     ({reference: ref.reference_number, rule: op.rule, original: op.original, change: op.change,
@@ -248,8 +282,9 @@ async function verifyCopy(data, file, name, text) {
   data.rescan = {...copy, name, file};
   data.exportReport = {name, applied, remaining};
   byId('inspect-copy').hidden = false;
-  exportStatus.textContent = applied.length + ' edits applied. Rescanned ' + copy.references.length +
-    ' references. ' + remaining.length + ' still have checks or suggestions. The original is unchanged.';
+  exportStatus.textContent = applied.length + (applied.length === 1 ? ' edit applied.' : ' edits applied.') +
+    ' Rescanned ' + copy.references.length + (copy.references.length === 1 ? ' reference.' : ' references.') +
+    ' References with remaining checks or suggestions · ' + remaining.length + '. The original is unchanged.';
 }
 
 byId('download').onclick = async () => {
@@ -264,7 +299,6 @@ byId('download').onclick = async () => {
     const name = stem(data) + (data.file ? '-reviewed.docx' : '-reviewed.txt');
     if (!data.file) {
       text = data.references.map(ref => transformed(ref).map(p => p.text).join('')).join('\r\n');
-      save(new Blob([text], {type: 'text/plain;charset=utf-8'}), name);
     } else {
       const choices = data.references.filter(ref => selectedOps(ref).length).map(ref => ({
         index: ref.paragraph_index, text: ref.text,
@@ -272,17 +306,22 @@ byId('download').onclick = async () => {
           ({rule, start, end, change, receipt}))
       }));
       const selection = new Blob([JSON.stringify(choices)]);
-      const response = await fetch('/export', {method: 'POST', body: new Blob([selection, data.file]),
+      const response = await fetch('/export', {method: 'POST', signal: AbortSignal.timeout(60000), body: new Blob([selection, data.file]),
         headers: {'Selection-Bytes': String(selection.size), 'Content-Type': 'application/octet-stream'}});
-      if (!response.ok) throw new Error((await response.json()).error);
+      if (!response.ok) await readReply(response);
+      if (!response.headers.get('Content-Type')?.startsWith('application/vnd.openxmlformats-officedocument.wordprocessingml.document')) {
+        throw new Error('The server did not return a Word file. Retry the download.');
+      }
       file = new File([await response.blob()], name, {type: data.file.type});
-      save(file, name);
     }
-    prepared = true;
-    data.rescan = data.exportReport = null;
-    byId('inspect-copy').hidden = true;
-    statusLine.textContent = 'Rescanning the copy with the selected settings…';
-    await verifyCopy(data, file, name, text);
+    statusLine.textContent = 'Checking the copy against your selections…';
+    await verifyCopy(data, file, name, text, () => {
+      save(file || new Blob([text], {type: 'text/plain;charset=utf-8'}), name);
+      prepared = true;
+      data.rescan = data.exportReport = null;
+      byId('inspect-copy').hidden = true;
+      statusLine.textContent = 'Rescanning the copy with the selected settings…';
+    });
   } catch (error) {
     exportStatus.textContent = (prepared ? 'Copy prepared. Rescan failed. ' : 'Download failed. ') + error.message;
   }
