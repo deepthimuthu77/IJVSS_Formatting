@@ -125,6 +125,10 @@ def reconcile(text, extracted, work=None):
         reasons.append('DOI metadata unavailable')
     if doi and work:
         published = html.unescape((work.get('title') or [''])[0] or '')
+        plain = re.sub(r'</?(?:i|b|em|strong|italic|bold|sub|sup)>', '', published, flags=re.I)
+        if (plain != published and key(plain) == key(fields.get('title'))
+                and journal_evidence(body, fields, work)):
+            published = plain
         authors = [a.get('family') for a in work.get('author', []) if a.get('family')]
         pub_year = work_year(work)
         if not pub_year:

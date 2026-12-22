@@ -18,6 +18,13 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_markup_only_title_difference(self):
+        work = dict(WORK, title=['Road <i>safety</i>'])
+        result = reconcile(CITED, FIELDS, work)
+        self.assertFalse(result['review'])
+        self.assertFalse(reconcile(CITED, result['fields'], work)['review'])
+        self.assertTrue(reconcile(CITED, FIELDS, dict(work, title=['Road <i>safety II</i>']))['review'])
+
     def test_accented_surnames_need_complete_evidence(self):
         work = dict(WORK, author=[{'family': 'R\u00e1o'}])
         result = reconcile(CITED, FIELDS, work)
