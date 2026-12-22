@@ -11,6 +11,7 @@ from urllib.parse import quote
 from .crossref_verify import API, cached_request
 from .doi import find_doi
 from .grobid import PORTS, extract
+from .operations import glassbox, inspect_text
 from .reconcile import reconcile
 from .review_fields import review_fields
 from .title_search import assess, query_title, search
@@ -37,12 +38,18 @@ def lookup(doi, cache):
         return None
 
 
-def review(texts, engine, cache, online=False, search_titles=False):
+def review(texts, engine, cache, online=False, search_titles=False, *, italics=None, doi_titles=None):
     if (not isinstance(engine, str) or engine not in PORTS
             or not isinstance(texts, list) or not 1 <= len(texts) <= 1000):
         raise ValueError('Select crf or deep and supply 1 to 1000 references.')
     if any(not isinstance(text, str) or not text.strip() for text in texts):
         raise ValueError('Each reference must contain text.')
+    if italics is None:
+        italics = [None] * len(texts)
+    if (not isinstance(italics, list) or len(italics) != len(texts)
+            or any(flags is not None and (not isinstance(flags, list) or len(flags) != len(text))
+                   for flags, text in zip(italics, texts))):
+        raise ValueError('Italics must align with the supplied references.')
     results = []
     pending = {}
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -69,6 +76,9 @@ def review(texts, engine, cache, online=False, search_titles=False):
                 if title not in searches:
                     searches[title] = search(title, cache)
                 assess(text, row, searches[title])
-    for (text, _, doi), row in zip(results, rows):
-        row['review_fields'] = review_fields(text, row, pending[doi].result() if doi in pending else None)
+    for (text, _, doi), row, observed in zip(results, rows, italics):
+        work = pending[doi].result() if doi in pending else None
+        row['review_fields'] = review_fields(text, row, work)
+        _, findings, edits = inspect_text(text, observed, doi_titles)
+        row['glassbox'] = glassbox(text, row, findings, edits, work)
     return rows

@@ -286,6 +286,38 @@ def literal_tail(body, fields):
     return values
 
 
+def supported_abbreviation(body, fields, work):
+    """Require a matched journal, printed boundaries and an exact locator tuple."""
+    tail = literal_tail(body, fields)
+    if not tail or not tail['anchored'] or not tail['volume'] or not fields.get('title'):
+        return False
+    if key(fields['title']) + key(fields['venue']) not in key(body):
+        return False
+    for name, expected in [('volume', work.get('volume')), ('issue', work.get('issue')),
+                           ('pages', work.get('page') or work.get('article-number'))]:
+        if (tail[name] or '') != (fields.get(name) or '') or (tail[name] or '') != str(expected or ''):
+            return False
+
+    def words(value):
+        return [s for s in re.findall(r'[^\W_]+', html.unescape(value).casefold())
+                if s not in ('of', 'the', 'and', 'for', 'in', 'on')]
+
+    left = words(fields['venue'])
+    right = words((work.get('container-title') or [''])[0] or '')
+    return len(left) == len(right) >= 2 and all(
+        a == b or (a == 'j' and b == 'journal') or
+        (len(a) >= 3 and a.isalpha() and b.isalpha() and b.startswith(a))
+        for a, b in zip(left, right))
+
+
+def issue_omitted(body, fields):
+    """A provider-only issue can also be absent from a pages-only citation."""
+    if fields.get('issue') or not fields.get('venue'):
+        return False
+    suffix = re.search(r',\s*\d+(?:[-\u2013]\d+)?\.?$', body)
+    return bool(suffix and key(body[:suffix.start()]).endswith(key(fields['venue'])))
+
+
 def compare_number(name, fields, tail, work):
     """Use only the corresponding printed span to resolve provider differences."""
     expected = str(work.get('page' if name == 'pages' else name) or '').strip().replace('\u2013', '-')
@@ -317,7 +349,11 @@ def check_metadata(body, fields, work, reasons, decisions, matched):
         decisions['venue'] = 'unresolved'
     if (decisions['venue'] == 'unresolved'
             and work.get('type') in ('journal-article', 'proceedings-article')):
-        reasons.append('Check publication venue')
+        if (matched and work['type'] == 'journal-article' and not reasons
+                and supported_abbreviation(body, fields, work)):
+            decisions['venue'] = 'equivalent'
+        else:
+            reasons.append('Check publication venue')
     if work.get('type') == 'journal-article':
         tail = literal_tail(body, fields)
         # For uncertain identity, retain only complete, independently printed tuples.
@@ -331,6 +367,9 @@ def check_metadata(body, fields, work, reasons, decisions, matched):
                     and tail['pages'] == work.get('page')):
                 numbers['issue'] = None
         for name in ('volume', 'issue', 'pages'):
+            if name == 'issue' and not tail and issue_omitted(body, fields):
+                decisions[name] = 'omitted'
+                continue
             decisions[name] = compare_number(name, numbers, tail, work)
             if numbers.get(name) != fields.get(name):
                 decisions[name] = 'unresolved'

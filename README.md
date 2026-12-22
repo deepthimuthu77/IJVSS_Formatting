@@ -100,6 +100,24 @@ be equivalent even when the page range disagrees. An issue omitted in print
 stays omitted. DOI identity, source formatting and editorial approval remain
 separate checks. An identity conflict always stays in review.
 
+With either GROBID variant, the pane shows one glassbox per reference.
+**Formatting review** covers disputed operations and edits needing approval.
+**Verification review** covers unresolved bibliographic evidence.
+**Any human review** counts their union once. Preview-only suggestions may
+still take a manual action even when there is no unresolved decision.
+
+The extraction response includes a `glassbox` with `operations`, `omitted`,
+`verification`, `formatting_review` and `needs_review`. Each operation records
+its rule, dependencies, original span, reason, source and confidence.
+Only `auto` operations are eligible for the existing opt-in minor corrections.
+Word applies at most one per paragraph before rescanning. An independent
+year punctuation fix can proceed while the page range remains disputed.
+`preview` shows a suggestion, `approve` requires editorial consent, `review`
+holds a disputed operation and `skip` leaves the text alone. A missing DOI
+does not require formatting. A confirmed omitted issue stays omitted even
+when Crossref lists one. Printed discrepancies and missing essential fields
+still need verification. Rules-only scans do not require GROBID.
+
 ## Local web interface
 
 The web interface will provide the same workflow without Word:

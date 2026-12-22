@@ -85,6 +85,10 @@ def review_fields(text, row, work):
             targets.discard(name)
     if decisions.get('locator') == 'unresolved':
         targets.add('pages')
+    # A generic source warning can include optional fields with no printed span.
+    if (decisions.get('issue') == 'absent' and not provider.get('issue')
+            and not re.search(r'\d\s*[(\[]|\b(?:issue|no)\.?\s*\d', body, re.I)):
+        targets.discard('issue')
     return [{'field': name, 'value': fields.get(name), 'crossref': provider.get(name)}
             for name in ('doi', 'authors', 'year', 'title', 'venue', 'volume', 'issue', 'pages', 'source')
             if name in targets]

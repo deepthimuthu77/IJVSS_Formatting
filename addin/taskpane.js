@@ -140,6 +140,10 @@ lookupButton.addEventListener('click', async () => {
 
 function matchesFilter(ref, category) {
   if (category === 'all') return true;
+  const box = ref.extraction?.glassbox;
+  if (category === 'manual') return box?.needs_review ?? Boolean(ref.extractionFailed);
+  if (category === 'formatting') return Boolean(box?.formatting_review);
+  if (category === 'verification') return Boolean(box?.verification.length);
   if (category.startsWith('field-')) {
     return Boolean(ref.extraction?.review_fields?.some(entry => entry.field === category.slice(6)));
   }
@@ -155,7 +159,8 @@ function renderSummary() {
   const filters = [['all', 'All references'], ['error', 'With errors'],
                    ['warning', 'With warnings'], ['clear', 'No findings']];
   if (lastScan.engine) {
-    filters.push(['extraction', 'Extraction and DOI review']);
+    filters.push(['manual', 'Any human review'], ['formatting', 'Formatting review'],
+      ['verification', 'Verification review']);
     for (const [key, label] of Object.entries(fieldLabels)) {
       const category = 'field-' + key;
       if (lastScan.references.some(ref => matchesFilter(ref, category))) filters.push([category, label]);
@@ -210,6 +215,30 @@ function renderFieldChecks(details, checks, category) {
   }
 }
 
+function renderOperations(details, box) {
+  if (!box) return;
+  const labels = {skip: 'Skipped', review: 'Check', approve: 'Approval needed',
+    auto: 'Eligible for minor corrections', preview: 'Preview only'};
+  const heading = document.createElement('strong');
+  heading.textContent = box.formatting_review ? 'Formatting needs attention' : 'Formatting checks complete';
+  details.append(heading);
+  if (box.omitted?.length) {
+    const skipped = document.createElement('p');
+    skipped.textContent = 'Omitted as printed · ' + box.omitted.join(', ');
+    details.append(skipped);
+  }
+  for (const op of box.operations) {
+    const line = document.createElement('p');
+    const change = op.edit ? [op.edit.before, op.edit.after] :
+      op.replacement != null ? [op.original, op.replacement] : [];
+    line.textContent = [labels[op.action], op.rule, op.reason, change.join(' → ')].filter(Boolean).join(' · ');
+    details.append(line);
+  }
+  const verify = document.createElement('strong');
+  verify.textContent = box.verification.length ? 'Verification needs attention' : 'No pending verification checks';
+  details.append(verify);
+}
+
 function render() {
   results.replaceChildren();
   if (!lastScan) return;
@@ -222,7 +251,7 @@ function render() {
     item.classList.toggle('active-reference', activeReference === ref.reference_number);
     const details = document.createElement('details');
     const title = document.createElement('summary');
-    const type = ref.reference_type === 'unknown' ? 'type needs review' : ref.reference_type;
+    const type = ref.reference_type === 'unknown' ? 'unclassified' : ref.reference_type;
     const suggested = ref.reference_type_source === 'ml' ? ' (ML suggestion)' : '';
     title.textContent = `Ref. ${ref.reference_number} · ${type}${suggested} · ${ref.findings.length} findings`;
     const jump = document.createElement('button');
@@ -243,7 +272,13 @@ function render() {
     const citation = document.createElement('p');
     citation.textContent = ref.text;
     details.append(title, citation);
+    if (ref.extractionFailed) {
+      const notice = document.createElement('p');
+      notice.textContent = 'Extraction incomplete. Check this reference or rescan.';
+      details.append(notice);
+    }
     if (ref.extraction) {
+      renderOperations(details, ref.extraction.glassbox);
       renderFieldChecks(details, ref.extraction.review_fields, filter);
       const extracted = document.createElement('p');
       const {fields, doi_status} = ref.extraction;
@@ -258,7 +293,7 @@ function render() {
       }
     }
     item.append(details, preview, jump);
-    if (!ref.findings.length) {
+    if (!ref.findings.length && !ref.extractionFailed) {
       const clear = document.createElement('p'); clear.textContent = 'No findings in this scan.'; details.append(clear);
     }
     for (const finding of ref.findings) {
@@ -365,7 +400,26 @@ async function readReferences(context) {
   return paragraphs;
 }
 
-async function extractReferences(data) {
+function applyDecisions(ref, data) {
+  const box = ref.extraction.glassbox;
+  if (!box) {
+    ref.minor_corrections = [];
+    ref.extractionFailed = true;
+    return;
+  }
+  ref.findings = ref.findings.filter(finding => {
+    const skipped = box.operations.some(op => op.action === 'skip' && op.rule === finding.rule_id &&
+      op.start === finding.start && op.end === finding.end);
+    if (skipped) data.summary[finding.severity === 'error' ? 'errors' : 'warnings']--;
+    return !skipped;
+  });
+  // Rescan after one unique edit per paragraph so positions cannot drift.
+  const ready = box.operations.find(op => op.action === 'auto' && op.edit);
+  ref.minor_corrections = ready ? [{...ready.edit, paragraph_index: ref.paragraph_index,
+    reference_number: ref.reference_number, reference_text: ref.text}] : [];
+}
+
+async function extractReferences(data, paragraphs = []) {
   data.engine = engine.options[engine.selectedIndex].textContent;
   const size = searchTitles.checked ? 8 : 20;
   for (let offset = 0; offset < data.references.length; offset += size) {
@@ -374,7 +428,13 @@ async function extractReferences(data) {
     const response = await fetch(`${window.REFLINT_API_BASE || ''}/extract`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({engine: engine.value, online: online.checked,
-        search_titles: searchTitles.checked, texts: batch.map(ref => ref.text)}),
+        search_titles: searchTitles.checked, texts: batch.map(ref => ref.text),
+        italics: batch.map(ref => {
+          const p = paragraphs[ref.paragraph_index];
+          if (!p?.italics) return null;
+          const start = Array.from(p.text.slice(0, p.text.length - p.text.trimStart().length)).length;
+          return p.italics.slice(start, start + Array.from(ref.text).length);
+        })}),
       signal: AbortSignal.timeout(240000)
     });
     const payload = await response.json();
@@ -382,6 +442,7 @@ async function extractReferences(data) {
     if (payload.results.length !== batch.length) throw new Error('Incomplete extraction. Rescan the references.');
     batch.forEach((ref, index) => {
       ref.extraction = payload.results[index];
+      applyDecisions(ref, data);
       for (const message of ref.extraction.review) {
         ref.findings.push({severity: 'warning', rule_id: 'EXTRACTION_REVIEW', message,
           start: null, end: null, color: 'blue'});
@@ -404,29 +465,35 @@ button.addEventListener('click', async () => {
   try {
     let corrected = 0;
     let data;
-    for (let pass = 0; pass < 10; pass++) {
-    const paragraphs = await Word.run(readReferences);
-    const count = paragraphs.filter(p => typeof p === 'object').length;
-    statusLine.textContent = `Checking ${count} reference paragraphs; this may take a moment…`;
-    const response = await fetch(`${window.REFLINT_API_BASE || ''}/scan`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
-    });
-    data = await response.json();
-    if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
-    const edits = data.references.flatMap(ref => ref.minor_corrections || []);
-    if (!document.getElementById('auto-minor').checked || !edits.length || pass === 9) break;
-    if (hasMarkup()) await clearReviewMarkup();
-    for (const edit of edits) {
-      statusLine.textContent = `Applying safe punctuation correction ${corrected + 1}…`;
-      await applyCorrection(edit);
-      corrected++;
-    }
-    }
     let extractionError;
-    if (engine.value) {
-      try { await extractReferences(data); }
-      catch (error) { extractionError = error.message; }
+    for (let pass = 0; pass < 10; pass++) {
+      const paragraphs = await Word.run(readReferences);
+      const count = paragraphs.filter(p => typeof p === 'object').length;
+      statusLine.textContent = `Checking ${count} reference paragraphs; this may take a moment…`;
+      const response = await fetch(`${window.REFLINT_API_BASE || ''}/scan`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({paragraphs}), signal: AbortSignal.timeout(30000)
+      });
+      data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Scan failed (${response.status}).`);
+      if (engine.value) {
+        try { await extractReferences(data, paragraphs); }
+        catch (error) {
+          extractionError = error.message;
+          for (const ref of data.references) {
+            if (!ref.extraction) ref.extractionFailed = true;
+          }
+          break;
+        }
+      }
+      const edits = data.references.flatMap(ref => ref.minor_corrections || []);
+      if (!document.getElementById('auto-minor').checked || !edits.length || pass === 9) break;
+      if (hasMarkup()) await clearReviewMarkup();
+      for (const edit of edits) {
+        statusLine.textContent = `Applying safe punctuation correction ${corrected + 1}…`;
+        await applyCorrection(edit);
+        corrected++;
+      }
     }
     lastScan = data;
     filter = data.summary.errors ? 'error' : data.summary.warnings ? 'warning' : 'all';
@@ -441,8 +508,8 @@ button.addEventListener('click', async () => {
     if (extractionError) {
       statusLine.textContent += ` Extraction incomplete. ${extractionError}`;
     } else if (data.engine) {
-      const pending = data.references.filter(ref => matchesFilter(ref, 'extraction')).length;
-      statusLine.textContent += ` ${pending} references need extraction or DOI review.`;
+      const pending = data.references.filter(ref => matchesFilter(ref, 'manual')).length;
+      statusLine.textContent += ` ${pending} references need human review.`;
     }
   } catch (error) {
     statusLine.textContent = error instanceof TypeError ? 'Cannot reach the local RefLint server. Check that it is running.' : error.message;

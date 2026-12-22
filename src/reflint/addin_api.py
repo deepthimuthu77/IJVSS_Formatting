@@ -10,14 +10,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .findings import Finding, validate_reference, word_italics_findings
+from .operations import inspect_text
 from .crossref_verify import clean_doi
-from .reference_parser import parse_reference
 from .train_logistic import metadata_tokens
 from .proposals import propose
 from .pipeline import review
-from .autofix import corrections
-from .rules import title_separator
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
 DEFAULT_MODEL = ASSETS.parent / 'data/reference_type_logistic.joblib'
@@ -114,37 +111,16 @@ def scan(paragraphs, fallback=None, doi_titles=None):
         if isinstance(supplied_flags, list) and len(supplied_flags) == len(text_value):
             leading = len(text_value) - len(text_value.lstrip())
             observed = supplied_flags[leading:leading + len(text)]
-        flags = [value is True for value in observed] if observed is not None else [False] * len(text)
-        parsed = parse_reference(text, flags)
-        findings = [f.to_dict() for f in validate_reference(text, flags, doi_titles=doi_titles)
-                    if f.rule_id not in ('JOURNAL_ITALICS', 'TITLE_ITALICS')]
-        if observed is not None:
-            findings.extend(f.to_dict() for f in word_italics_findings(text, observed, parsed))
+        parsed, findings, edits = inspect_text(text, observed, doi_titles)
         reference_type = parsed['reference_type']
         row = {'paragraph_index': index, 'reference_number': len(results) + 1,
                'text': text, 'reference_type': reference_type,
                'reference_type_source': 'rules' if reference_type != 'unknown' else 'unresolved',
                'findings': findings}
-        minor = []
-        for position, replacement in corrections(text, flags, title_separator()).items():
-            lo, hi = position, position + 1
-            while lo > 0 and not text[lo - 1].isspace():
-                lo -= 1
-            while hi < len(text) and not text[hi].isspace():
-                hi += 1
-            before = text[lo:hi]
-            if len(before) > 230 or text.count(before) != 1:
-                continue
-            minor.append({'before': before,
-                          'after': text[lo:position] + replacement + text[position + 1:hi],
-                          'reference_text': text, 'paragraph_index': index,
-                          'reference_number': len(results) + 1})
-        row['minor_corrections'] = minor[:1]
+        row['minor_corrections'] = [
+            dict(edit, reference_text=text, paragraph_index=index, reference_number=len(results) + 1)
+            for edit in list(edits.values())[:1]]
         fields = parsed['fields']
-        if locator := fields.get('locator'):
-            findings.append(Finding('LOCATOR_REVIEW', 'warning', locator['start'], locator['end'],
-                                    'Verify whether this is a page or article number.',
-                                    'Check the publication’s metadata', 'blue').to_dict())
         if reference_type == 'unknown' and 'year' in fields and 'authors' in fields:
             candidates.append(row)
         results.append(row)
@@ -218,7 +194,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),
                                   self.server.doi_cache, payload.get('online') is True,
-                                  payload.get('search_titles') is True)
+                                  payload.get('search_titles') is True,
+                                  italics=payload.get('italics'), doi_titles=self.server.doi_titles)
                 except ConnectionError as exc:
                     return self._json(503, {'error': str(exc)})
                 return self._json(200, {'results': rows})

@@ -43,6 +43,23 @@ test('scan reads italics only within References and preserves Word paragraph ind
   assert.equal(scope.matchesFilter({findings: [{severity: 'warning'}]}, 'extraction'), false);
   assert.equal(scope.matchesFilter({extraction: {review: ['Check title']}}, 'extraction'), true);
   assert.equal(scope.matchesFilter({extraction: {review: []}}, 'extraction'), false);
+  const glassbox = {needs_review: true, formatting_review: false, verification: ['Check pages'],
+    operations: [{rule: 'DOI_LOOKUP', action: 'skip', start: null, end: null},
+      {rule: 'YEAR_PUNCTUATION', action: 'auto', edit: {before: '2024,', after: '2024.'}}]};
+  const planned = {text: 'A. Rao. 2024, Title', paragraph_index: 5, reference_number: 2,
+    extraction: {glassbox}, findings: [{rule_id: 'DOI_LOOKUP', severity: 'warning', start: null, end: null}]};
+  const report = {summary: {warnings: 1}};
+  scope.applyDecisions(planned, report);
+  assert.equal(report.summary.warnings, 0);
+  assert.equal(planned.findings.length, 0);
+  assert.equal(planned.minor_corrections[0].reference_text, planned.text);
+  assert.equal(planned.minor_corrections[0].after, '2024.');
+  assert.equal(scope.matchesFilter(planned, 'manual'), true);
+  assert.equal(scope.matchesFilter(planned, 'formatting'), false);
+  assert.equal(scope.matchesFilter(planned, 'verification'), true);
+  glassbox.operations[1].action = 'review';
+  scope.applyDecisions(planned, report);
+  assert.equal(planned.minor_corrections.length, 0);
   const checks = [{field: 'authors', value: ['Lee', 'Rao']},
                   {field: 'issue', value: null, crossref: '3'}];
   const ref = {extraction: {review_fields: checks}};
