@@ -12,6 +12,7 @@ from .crossref_verify import API, cached_request
 from .doi import find_doi
 from .grobid import PORTS, extract
 from .reconcile import reconcile
+from .title_search import assess, query_title, search
 
 
 def lookup(doi, cache):
@@ -35,7 +36,7 @@ def lookup(doi, cache):
         return None
 
 
-def review(texts, engine, cache, online=False):
+def review(texts, engine, cache, online=False, search_titles=False):
     if (not isinstance(engine, str) or engine not in PORTS
             or not isinstance(texts, list) or not 1 <= len(texts) <= 1000):
         raise ValueError('Select crf or deep and supply 1 to 1000 references.')
@@ -57,5 +58,14 @@ def review(texts, engine, cache, online=False):
                 raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
                                       'or select rules only.') from exc
             results.append((text, fields, doi))
-        return [reconcile(text, fields, pending[doi].result() if doi in pending else None)
+        rows = [reconcile(text, fields, pending[doi].result() if doi in pending else None)
                 for text, fields, doi in results]
+    if online and search_titles:
+        searches = {}
+        for text, row in zip(texts, rows):
+            title = query_title(row)
+            if title and not find_doi(text):
+                if title not in searches:
+                    searches[title] = search(title, cache)
+                assess(text, row, searches[title])
+    return rows

@@ -82,7 +82,11 @@ passes. The additional review is read-only. Clear the automatic punctuation
 checkbox for a read-only scan. If you enable **Check supplied DOIs**, RefLint
 looks up the printed identifiers in its cache and sends uncached identifiers
 to Crossref while GROBID parses the text. Without that option no online
-requests are made by extraction. References without a DOI use local rules.
+requests are made by extraction. References without a DOI use local rules
+unless you also enable title search. That option sends unresolved extracted
+titles to Crossref and caches the results locally. RefLint checks the returned
+authors, dates and publication details before clearing a warning. It never
+inserts a DOI during extraction.
 The separate **Find and verify DOIs** action can search by title or citation.
 An identity match does not certify IJVSS formatting or resolve every field.
 

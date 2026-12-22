@@ -1,0 +1,39 @@
+import unittest
+from unittest.mock import patch
+
+from reflint.pipeline import review
+
+
+TEXT = 'A. Rao. 2024. Road safety in winter, Traffic, 12(2):45-53.'
+FIELDS = dict(authors=['Rao'], year='2024', title='Road safety in winter',
+              venue='Traffic', volume='12', issue='2', pages='45-53')
+WORK = {'DOI': '10.1234/example', 'title': [FIELDS['title']], 'author': [{'family': 'Rao'}],
+        'issued': {'date-parts': [[2024]]}, 'container-title': ['Traffic'], 'volume': '12',
+        'issue': '2', 'page': '45-53', 'type': 'journal-article'}
+
+
+@patch('reflint.pipeline.extract', return_value=FIELDS)
+@patch('reflint.pipeline.search')
+class TitleSearchTests(unittest.TestCase):
+    def test_requires_two_switches(self, search, extract):
+        for online, enabled in ((False, True), (True, False)):
+            self.assertTrue(review([TEXT], 'deep', None, online, enabled)[0]['review'])
+        search.assert_not_called()
+
+    def test_candidate_never_inserts_doi(self, search, extract):
+        search.return_value = [WORK]
+        results = review([TEXT, TEXT], 'crf', None, True, True)
+        search.assert_called_once_with(FIELDS['title'], None)
+        for result in results:
+            self.assertFalse(result['review'])
+            self.assertEqual(result['candidate_doi'], WORK['DOI'])
+            self.assertEqual(result['doi_status'], 'no_doi')
+            self.assertEqual(result['fields'], FIELDS)
+
+    def test_uncertainty_keeps_review(self, search, extract):
+        for candidates in (None, [], [WORK, dict(WORK, DOI='10.1234/y')],
+                           [dict(WORK, page='4-5')], [dict(WORK, author=[])], [None]):
+            search.return_value = candidates
+            result = review([TEXT], 'deep', None, True, True)[0]
+            self.assertTrue(result['review'])
+            self.assertNotIn('candidate_doi', result)

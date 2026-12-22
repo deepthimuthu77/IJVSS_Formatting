@@ -217,7 +217,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == '/extract':
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),
-                                  self.server.doi_cache, payload.get('online') is True)
+                                  self.server.doi_cache, payload.get('online') is True,
+                                  payload.get('search_titles') is True)
                 except ConnectionError as exc:
                     return self._json(503, {'error': str(exc)})
                 return self._json(200, {'results': rows})

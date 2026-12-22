@@ -1,9 +1,16 @@
 const button = document.getElementById('scan');
 const engine = document.getElementById('engine');
 const online = document.getElementById('online');
+const searchTitles = document.getElementById('search-titles');
+online.addEventListener('change', () => {
+  document.getElementById('search-option').hidden = !online.checked;
+  searchTitles.checked = false;
+});
 engine.addEventListener('change', () => {
   document.getElementById('online-option').hidden = !engine.value;
   online.checked = false;
+  searchTitles.checked = false;
+  document.getElementById('search-option').hidden = true;
 });
 const statusLine = document.getElementById('status');
 const summary = document.getElementById('summary');
@@ -37,7 +44,7 @@ async function jumpToReference(ref) {
 
 function updateActions() {
   button.disabled = working;
-  engine.disabled = online.disabled = working;
+  engine.disabled = online.disabled = searchTitles.disabled = working;
   const marked = canMarkup && hasMarkup();
   const hasFindings = lastScan?.references.some(ref => ref.findings.length);
   markupTools.hidden = !canMarkup || (!marked && !hasFindings);
@@ -201,6 +208,13 @@ function render() {
       extracted.textContent = [lastScan.engine, fields.authors.join(', '), fields.title, fields.venue,
         fields.year, fields.volume, fields.issue, fields.pages, doiLabel].filter(Boolean).join(' · ');
       details.append(extracted);
+      const {search_status, candidate_doi} = ref.extraction;
+      if (search_status) {
+        const search = document.createElement('p');
+        search.textContent = 'Crossref title search · ' + search_status +
+          (candidate_doi ? ' · Candidate DOI ' + candidate_doi : '');
+        details.append(search);
+      }
     }
     item.append(details, preview, jump);
     if (!ref.findings.length) {
@@ -312,12 +326,14 @@ async function readReferences(context) {
 
 async function extractReferences(data) {
   data.engine = engine.options[engine.selectedIndex].textContent;
-  for (let offset = 0; offset < data.references.length; offset += 20) {
-    const batch = data.references.slice(offset, offset + 20);
+  const size = searchTitles.checked ? 8 : 20;
+  for (let offset = 0; offset < data.references.length; offset += size) {
+    const batch = data.references.slice(offset, offset + size);
     statusLine.textContent = `Extracting references ${offset + 1}–${offset + batch.length} of ${data.references.length}…`;
     const response = await fetch(`${window.REFLINT_API_BASE || ''}/extract`, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({engine: engine.value, online: online.checked, texts: batch.map(ref => ref.text)}),
+      body: JSON.stringify({engine: engine.value, online: online.checked,
+        search_titles: searchTitles.checked, texts: batch.map(ref => ref.text)}),
       signal: AbortSignal.timeout(240000)
     });
     const payload = await response.json();

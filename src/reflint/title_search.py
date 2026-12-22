@@ -1,0 +1,101 @@
+"""Check title-search candidates without inserting a DOI or editing a reference."""
+import html
+import re
+import sqlite3
+from contextlib import closing
+from http.client import HTTPException
+from urllib.parse import urlencode
+
+from .crossref_verify import API, cached_request, work_year
+from .reconcile import folded, journal_alias, key, surname_evidence, venue_matches
+
+
+def query_title(row):
+    fields = row['fields']
+    title = (fields.get('title') or '').strip()
+    if (row['doi_status'] == 'no_doi' and row['review'] and not fields.get('doi')
+            and fields.get('authors') and fields.get('year') and 15 <= len(title) <= 300
+            and not re.search(r'@|https?://|www\.|10\.\d{4,9}/', title, re.I)):
+        return title
+    return None
+
+
+def search(title, cache):
+    params = urlencode({'query.bibliographic': title, 'rows': 5,
+                        'select': 'DOI,title,subtitle,author,container-title,issued,published,'
+                                  'published-print,published-online,volume,issue,page,type,article-number'})
+    try:
+        with closing(sqlite3.connect(cache, timeout=15)) as db:
+            response = cached_request(db, 'candidate:' + title, API + '?' + params)
+            return response['items']
+    except (sqlite3.Error, OSError, HTTPException, ValueError, KeyError, TypeError):
+        return None
+
+
+def identity(fields, work):
+    title = html.unescape((work.get('title') or [''])[0])
+    authors = [a.get('family') for a in work.get('author') or []]
+    dates = {str(work_year({k: work.get(k) or {}}))
+             for k in ('issued', 'published', 'published-print', 'published-online')}
+    return (re.fullmatch(r'10\.\d{4,9}/\S+', work.get('DOI') or '') and key(title)
+            and key(title) == key(fields['title'])
+            and authors and all(authors) and fields['year'] in dates
+            and list(map(folded, authors)) == list(map(folded, fields['authors'])))
+
+
+def supported(text, fields, work):
+    year = fields['year']
+    prefix, _, body = text.partition(year)
+    if not surname_evidence(prefix, fields['authors']) or text.count(year) != 1:
+        return False
+    venue = fields.get('venue')
+    container = html.unescape((work.get('container-title') or [''])[0])
+    if not venue or not (venue_matches(venue, container) or journal_alias(venue, container)):
+        return False
+    if not key(body).startswith(key(fields['title']) + key(venue)):
+        return False
+    for field, name in (('volume', 'volume'), ('issue', 'issue'), ('pages', 'page')):
+        value = fields.get(field)
+        if value and value.replace('\u2013', '-') != str(work.get(name) or '').replace('\u2013', '-'):
+            return False
+    if work.get('type') not in ('journal-article', 'proceedings-article'):
+        return False
+    span = re.fullmatch(r'([0-9]{1,7})[-\u2013]([0-9]{1,7})', fields.get('pages') or '')
+    if not span or int(span[1]) >= int(span[2]):
+        return False
+    volume = fields.get('volume') or ''
+    issue = fields.get('issue') or ''
+    if issue and not volume:
+        return False
+    tail = re.escape(volume) + (r'\s*\(' + re.escape(issue) + r'\)' if issue else '')
+    if volume:
+        tail += r'\s*[,;:.]\s*'
+    tail += span[1] + r'\s*[-\u2013]\s*' + span[2] + r'\.?\s*$'
+    suffix = re.search(r'[,;]\s*' + tail, body)
+    return bool(suffix and key(body[:suffix.start()]) == key(fields['title']) + key(venue))
+
+
+def assess(text, row, candidates):
+    if not isinstance(candidates, list):
+        row['search_status'] = 'unavailable'
+        return
+    fields = row['fields']
+    try:
+        matches = [w for w in candidates if identity(fields, w)]
+    except (AttributeError, IndexError, TypeError):
+        row['search_status'] = 'unavailable'
+        return
+    if len(matches) != 1:
+        row['search_status'] = 'ambiguous' if matches else 'unconfirmed'
+        return
+    row['search_status'] = 'candidate'
+    try:
+        verified = supported(text, fields, matches[0])
+    except (TypeError, AttributeError, IndexError):
+        row['search_status'] = 'unavailable'
+        return
+    if verified:
+        row['search_status'] = 'corroborated'
+        row['candidate_doi'] = matches[0]['DOI']
+        row['review'] = [r for r in row['review'] if r not in (
+            'Unconfirmed author boundary', 'Check publication type or locator')]
