@@ -99,6 +99,9 @@ def glassbox(text, row, findings, edits, work=None):
         action, reason, replacement = 'review', message, None
         if rule == 'DOI_LOOKUP':
             action, reason = 'skip', 'No printed DOI. Lookup is optional.'
+        elif (rule == 'VOLUME_ISSUE_FORMAT' and states.get('source_type') == 'patent'
+              and re.search(r'\bpatent\s+$', body[:start], re.I)):
+            action, reason = 'skip', 'Patent identifier, not a journal issue.'
         elif blocked:
             reason = 'Check ' + ', '.join(sorted(blocked))
         elif rule == 'TITLE_SEPARATOR' and boundary is not None:

@@ -25,6 +25,21 @@ def actions(row):
 
 
 class OperationsTests(unittest.TestCase):
+    def test_recognized_sources_do_not_require_journal_fields(self):
+        fields = dict(FIELDS, venue=None, volume=None, pages=None)
+        for suffix, kind in [('Academic Press.', 'book'), ('US Patent No. 1234567.', 'patent'),
+                             ('Technical Report AB-17, North Institute.', 'report'),
+                             ('PhD Dissertation, North University.', 'thesis')]:
+            row = run_check('A. Rao. 2024. Road safety, ' + suffix, fields)
+            self.assertEqual(row['decisions']['source_type'], kind)
+            self.assertFalse(row['glassbox']['needs_review'])
+        for suffix in ('Academic Press, 12.', 'Patent.', 'Technical Report.', 'PhD Thesis.'):
+            row = run_check('A. Rao. 2024. Road safety, ' + suffix, fields)
+            self.assertTrue(row['glassbox']['needs_review'])
+        event = 'Proc. Safety Conference, Paris'
+        row = run_check('A. Rao. 2024. Road safety, ' + event + ', France.', dict(fields, venue=event))
+        self.assertTrue(row['glassbox']['needs_review'])
+
     def test_missing_optional_issue_and_doi_need_no_edit(self):
         row = run_check(TEXT)
         self.assertFalse(row['glassbox']['needs_review'])

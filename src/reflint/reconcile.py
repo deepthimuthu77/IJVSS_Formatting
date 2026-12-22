@@ -379,7 +379,10 @@ def check_metadata(body, fields, work, reasons, decisions, matched):
 
 def local_checks(body, fields, year, reasons, decisions):
     venue = fields.get('venue')
-    warning = source_check(body, fields)
+    kind = printed_source(body, fields)
+    warning = '' if kind else source_warning(body)
+    if kind:
+        decisions['source_type'] = kind
     adjacent = bool(venue and key(fields.get('title')) + key(venue) in key(body))
     if warning and not adjacent:
         reasons.append('Unconfirmed title and venue boundary')
@@ -437,27 +440,42 @@ def proceedings_range(body, fields):
     return len(YEAR.findall(body)) == 1 and bool(re.search(pattern, body))
 
 
-def source_check(body, fields):
-    """Return a type-specific warning, or an empty string for a verified structure."""
+def printed_source(body, fields):
+    """Recognize a complete non-journal suffix without inventing a location."""
     title = fields.get('title') or ''
     year = fields.get('year') or ''
     venue = fields.get('venue') or ''
     if proceedings_range(body, fields):
-        return ''
+        return 'conference'
     stem = re.escape(year) + r'\.\s+' + re.escape(title) + r',\s+'
     simple = (year and title and ',' not in title and len(YEAR.findall(body)) == 1
               and not any(fields.get(k) for k in ('pages', 'issue', 'volume')))
+    place = r'[^\W\d_][^\d,;:]*'
     if simple and re.search(r'\b(?:conf|conference|symp|symposium|congress|workshop)\b', venue, re.I):
-        place = r'[^\W\d_][^\d,;:]*'
+        # A comma in the extracted event can hide the first of two locations.
+        places = r'{2}' if ',' in venue else r'{1,2}'
         if (re.match(r'Proc(?:eedings\b|\.)', venue, re.I)
-                and re.search(stem + re.escape(venue) + r'\.?,\s+' + place + ',\\s+' + place + '$', body)):
-            return ''
+                and re.search(stem + re.escape(venue) + r'\.?(?:,\s+' + place + ')' + places + '$', body)):
+            return 'conference'
     if simple and not venue:
-        publisher = r'(?:Springer|McGraw-Hill|Academic Press|Prentice[- ]Hall|CRC Press|Wiley)'
-        if re.search(stem + publisher + r',\s+[^\W\d_][^\d,;:]*$', body, re.I):
-            return ''
-        if re.search(stem + r'(?:Ph\.?D\.?|Masters?)\s+Thesis,\s+[^,]*University[^,]*\.?$', body, re.I):
-            return ''
+        publisher = (r'(?:Springer|McGraw[- ]Hill|Academic Press|Prentice[- ]Hall|CRC Press|'
+                     r'(?:John )?Wiley(?: & Sons)?|Elsevier|Butterworth[- ]Heinemann|'
+                     r'Cambridge University Press|Oxford University Press)')
+        if re.search(stem + publisher + r'(?:,\s+' + place + r'){0,2}\.?$', body, re.I):
+            return 'book'
+        if re.search(stem + r'(?:Ph\.?D\.?|Masters?|M\.?Sc\.?)\s+(?:Thesis|Dissertation),\s+'
+                     r'[^,\d]*University[^,\d]*(?:,\s+' + place + r')?$', body, re.I):
+            return 'thesis'
+        if re.search(stem + r'(?:US|UK|EP|IN)\s+Patent\s+(?:No\.\s*)?\d{6,10}(?:[AB]\d)?\.?$',
+                     body, re.I):
+            return 'patent'
+        if re.search(stem + r'(?:Technical\s+)?Report\s+(?:No\.\s*)?[A-Z]+-\d+(?:-\d+)*, '
+                     r'[^,\d]*(?:Institute|University|Department|Agency)\b[^,\d]*$', body):
+            return 'report'
+    return None
+
+
+def source_warning(body):
     for pattern, label in ((r'\bpatent\b', 'patent identifier'), (r'\breport\b', 'report number'),
                            (r'\b(?:ISO|ASTM|standard)\b', 'standard identifier'),
                            (r'https?://|www\.', 'website address'), (r'\bmanual\b', 'manual edition'),
@@ -465,6 +483,10 @@ def source_check(body, fields):
         if re.search(pattern, body, re.I):
             return 'Check ' + label
     return 'Check publication type or locator'
+
+
+def source_check(body, fields):
+    return '' if printed_source(body, fields) else source_warning(body)
 
 
 def reconcile(text, extracted, work=None):
