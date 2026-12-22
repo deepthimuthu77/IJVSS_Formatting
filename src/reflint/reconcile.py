@@ -351,5 +351,18 @@ def reconcile(text, extracted, work=None):
             fields['article_number'] = fields['pages']
         else:
             reasons.append('Check page versus article number')
+    if not reasons:
+        venue = fields.get('venue') or ''
+        title = fields['title']
+        if venue and (venue.startswith('/') or key(title) + key(venue) not in key(body)
+                      or re.search(r',\s*(?:i\s*nt|j|proc)\.?$', title, re.I)):
+            reasons.append('Check title and venue boundary')
+        tail = TAIL.search(body)
+        if (tail and tail['issue'] and venue and key(body[:tail.start()]).endswith(key(venue))
+                and tail['volume'] == fields.get('volume') and tail['issue'] != fields.get('issue')):
+            if not fields.get('issue') and not (work or {}).get('issue'):
+                fields['issue'] = tail['issue']
+            else:
+                reasons.append('Check printed issue')
     return {'fields': fields, 'doi_status': status, 'review': reasons,
             'recovered_fields': [k for k, v in fields.items() if extracted.get(k) != v]}

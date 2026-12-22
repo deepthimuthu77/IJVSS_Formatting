@@ -18,6 +18,16 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_final_evidence_checks(self):
+        work = dict(WORK, issue=None)
+        result = reconcile(CITED, dict(FIELDS, issue=None), work)
+        self.assertEqual(result['fields']['issue'], '2')
+        self.assertFalse(reconcile(CITED, result['fields'], work)['recovered_fields'])
+        text = CITED.replace('Road safety', 'Road safety: an overview')
+        self.assertIn('Check title and venue boundary', reconcile(text, FIELDS, WORK)['review'])
+        other = TEXT.replace('IEEE Access', 'I nt. IEEE Access')
+        self.assertTrue(reconcile(other, dict(FIELDS, title='Road safety, I nt'))['review'])
+
     def test_partial_metadata_must_not_override_print(self):
         work = dict(WORK, volume='012', page=None, **{'container-title': ['Journal of Safety']})
         text = CITED.replace('IEEE Access', 'J. Safety')
