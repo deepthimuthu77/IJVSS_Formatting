@@ -11,6 +11,7 @@
 <script defer src="/word/review.js"></script>
 <script defer src="/shared/client.js"></script>
 <script defer src="/shared/workspace.js"></script>
+<script defer src="/shared/approvals.js"></script>
 <script defer src="/word/taskpane.js"></script>
 </head>
 <body class="word">
@@ -56,8 +57,15 @@
   </div>
   <section id="review-tools" aria-label="Review workspace" hidden>
   <div class="reading-progress"><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
-  <button id="browse" aria-expanded="false" aria-controls="queue summary">Browse references</button>
-  <div id="summary" role="group" aria-label="Filter references"></div>
+  <div class="view-bar">
+    <div class="view-switch" role="group" aria-label="Review view">
+      <button id="focus-view" aria-pressed="true" aria-label="Focus view"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="2"/><path d="M6 7h8M6 10h8M6 13h4"/></svg>Focus</button>
+      <button id="browse" aria-expanded="false" aria-controls="queue summary">List</button>
+      <button id="table-view" aria-pressed="false" aria-label="Table view"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M2 12h16M8 8v9"/></svg>Table</button>
+    </div>
+    <div id="summary" role="group" aria-label="Filter references"></div>
+  </div>
+  <div id="review-feedback" class="row" role="status" hidden></div>
   <div class="split">
     <section id="queue" class="queue panel" aria-label="Reference list">
       <div class="filters">
@@ -69,8 +77,30 @@
       </div>
       <ol id="results"></ol>
     </section>
+    <section id="table-panel" class="panel" aria-label="Batch approval" hidden>
+      <div class="table-tools row">
+        <span id="picked" role="status"></span>
+        <button id="pick-filtered" class="link">Select filtered</button>
+        <button id="unpick" class="link">Clear picks</button>
+        <button id="confirm-picks" class="primary">Review batch</button>
+      </div>
+      <table id="edit-table">
+        <caption class="sr-only">Proposed changes by reference</caption>
+        <thead><tr><th scope="col"><input id="pick-page" type="checkbox" aria-label="Select this page"></th>
+          <th scope="col">Reference</th><th scope="col">Original</th><th scope="col">Proposed</th>
+          <th scope="col">Edits &amp; checks</th></tr></thead>
+        <tbody id="edit-rows"></tbody>
+      </table>
+      <p id="table-empty" hidden>No references match. Clear your search or change the filter.</p>
+    </section>
     <article class="panel" id="detail" aria-label="Reference details"></article>
   </div>
 </section>
 </main>
+<dialog id="approval-dialog" aria-labelledby="approval-heading">
+  <h2 id="approval-heading">Review batch</h2>
+  <p id="approval-note"></p>
+  <div id="approval-rows"></div>
+  <div class="row confirm-footer"><button id="cancel-picks" autofocus>Go back</button><button id="approve-picks" class="primary">Approve</button></div>
+</dialog>
 </body></html>

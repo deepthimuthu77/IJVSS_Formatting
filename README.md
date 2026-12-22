@@ -41,6 +41,29 @@ Every correction records its rule, source, confidence and original text. The
 Word add-in supports refresh, clear and undo-safe markup. Highlights are only
 used for items requiring review.
 
+## Review in the browser or Word
+
+**Focus** lets you inspect one reference at a time. Use Alt + Left or Right
+outside text inputs to navigate. Skip leaves the current reference unchanged.
+The primary action covers the displayed number of remaining eligible edits.
+Individual controls let you accept just one. Word navigates to the matching
+text when the location is unique and otherwise selects the paragraph.
+
+**Table** compares originals with all eligible proposals. Expand a row for
+individual edits. Pick a page or all filtered results across pages. Hidden
+rows remain picked but are excluded from confirmation. **Review batch**
+lists exactly what you picked. Approval leaves verification questions open.
+**Mark reviewed** is a separate progress marker.
+
+- In the browser, approval selects edits for a copy. Undo the last approval
+  from its banner or change individual selections before downloading.
+- In Word, confirm to write to the open document. RefLint clears its own
+  review markup before editing, checks every selected range before sending
+  replacements and rescans once afterward. A changed, ambiguous or complex
+  target can stop the batch. Apply overlapping Word ranges individually.
+  A Word error during writing can leave partial changes. Check the result
+  and use Word Undo as needed.
+
 ## Word add-in
 
 ```bash

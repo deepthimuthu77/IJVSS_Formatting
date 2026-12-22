@@ -1,4 +1,4 @@
-async function jumpToReference(ref) {
+async function jumpToReference(ref, snippet, ticket) {
   await Word.run(async context => {
     const paragraphs = context.document.body.paragraphs;
     paragraphs.load('items/text');
@@ -7,7 +7,19 @@ async function jumpToReference(ref) {
     if (!paragraph) {
       throw new Error('The document changed since the scan. Scan again before navigating.');
     }
-    paragraph.select();
+    let target = paragraph;
+    if (snippet && snippet.length <= 250 && !snippet.includes('^')) {
+      const matches = paragraph.getRange('Content').search?.(snippet, {matchCase: true, matchWildcards: false});
+      if (matches) {
+        matches.load('items/text');
+        await context.sync();
+        if (matches.items.length === 1 && matches.items[0].text === snippet && matches.items[0].select) {
+          target = matches.items[0];
+        }
+      }
+    }
+    if (ticket != null && (ticket !== navigation || working)) return;
+    target.select();
     await context.sync();
   });
 }
@@ -54,73 +66,206 @@ function wordLinks(xml) {
   });
 }
 
-async function applyCorrection(proposal) {
+function wordTarget(paragraphs, proposal) {
+  const paragraph = paragraphs.items[proposal.paragraph_index];
+  if (!paragraph || paragraph.text.trim() !== proposal.reference_text) {
+    throw new Error('This reference changed. Scan again before applying the correction.');
+  }
+  return paragraph;
+}
+
+function prepareWordEdit(paragraphs, proposal) {
+  const paragraph = wordTarget(paragraphs, proposal);
   if (typeof proposal.after !== 'string' && typeof proposal.italic !== 'boolean') {
     throw new Error('This operation needs a manual check.');
   }
   if (proposal.url && (!/^https:\/\/doi\.org\/10\.\d{4,9}\/[^\s<>?#\\]+$/i.test(proposal.url) ||
-      !proposal.after.endsWith(proposal.url))) throw new Error('Check the DOI link manually.');
+      !proposal.after?.endsWith(proposal.url))) throw new Error('Check the DOI link manually.');
+  const range = paragraph.getRange('Content');
+  const entry = {paragraph, proposal, whole: range.getOoxml()};
+  if (proposal.before) {
+    if (proposal.before.length > 250 || proposal.before.includes('^')) {
+      throw new Error('This selection cannot be searched reliably in Word. Edit it manually.');
+    }
+    entry.matches = range.search(proposal.before, {matchCase: true, matchWildcards: false});
+    entry.matches.load('items/text');
+  } else if (!proposal.url) throw new Error('Cannot locate this edit in Word.');
+  return entry;
+}
+
+function locateWordEdit(entry) {
+  const {proposal, whole, matches} = entry;
+  if (!safeWordContent(whole.value, false)) {
+    throw new Error('This reference contains protected or complex Word content. Edit it manually.');
+  }
+  const links = wordLinks(whole.value);
+  if ((proposal.links && JSON.stringify(links) !== JSON.stringify(proposal.links)) ||
+      (proposal.url && (proposal.previous_url ? links.length !== 1 || links[0] !== proposal.previous_url : links.length))) {
+    throw new Error('The Word link changed. Check the destination and rescan.');
+  }
+  if (!matches) return;
+  if (matches.items.length !== 1 || matches.items[0].text !== proposal.before) {
+    throw new Error('Word could not locate the text uniquely. Review this correction manually.');
+  }
+  entry.target = matches.items[0];
+  entry.fragment = entry.target.getOoxml();
+}
+
+function checkWordFragment({proposal, whole, fragment}) {
+  if (!fragment) return;
+  const links = wordLinks(fragment.value);
+  if (proposal.previous_url) {
+    const doc = new DOMParser().parseFromString(whole.value, 'application/xml');
+    const link = doc.getElementsByTagNameNS('*', 'hyperlink')[0];
+    if (!safeWordContent(fragment.value, false) || links.length !== 1 ||
+        links[0] !== proposal.previous_url || link.textContent !== proposal.before ||
+        link.children.length !== 1 || link.getElementsByTagNameNS('*', 't').length !== 1) {
+      throw new Error('This DOI link has complex formatting. Check it in Word.');
+    }
+  } else if (!safeWordContent(fragment.value, proposal.after != null) || links.length) {
+    throw new Error('The selection includes a link or mixed Word formatting. Apply it manually.');
+  }
+}
+
+function insertWordEdit({proposal, target, paragraph}) {
+  if (target) {
+    const edited = proposal.after == null ? target :
+      target.insertText(proposal.after, Word.InsertLocation.replace);
+    if (typeof proposal.italic === 'boolean') edited.font.italic = proposal.italic;
+    if (proposal.url) {
+      edited.font.italic = false;
+      edited.hyperlink = proposal.url;
+    }
+  } else {
+    const prefix = proposal.after.slice(0, -proposal.url.length);
+    let anchor = paragraph.getRange('Content');
+    if (prefix) anchor = anchor.insertText(prefix, Word.InsertLocation.end);
+    const inserted = anchor.insertText(proposal.url, Word.InsertLocation.end);
+    inserted.font.italic = false;
+    inserted.hyperlink = proposal.url;
+  }
+}
+
+// Queue reads in groups. No replacement is sent until every selected range passes.
+async function writeWordEdits(proposals, onWrite) {
   await Word.run(async context => {
     const paragraphs = context.document.body.paragraphs;
     paragraphs.load('items/text');
     await context.sync();
-    const paragraph = paragraphs.items[proposal.paragraph_index];
-    if (!paragraph || paragraph.text.trim() !== proposal.reference_text) {
-      throw new Error('This reference changed. Scan again before applying the correction.');
+    const ready = [];
+    for (let i = 0; i < proposals.length; i += 20) {
+      const group = proposals.slice(i, i + 20);
+      if (onWrite) statusLine.textContent = 'Checking edits ' + (i + 1) + '–' + (i + group.length) + ' of ' + proposals.length + '…';
+      const entries = group.map(p => prepareWordEdit(paragraphs, p));
+      await context.sync();
+      for (const entry of entries) locateWordEdit(entry);
+      await context.sync();
+      for (const entry of entries) {
+        checkWordFragment(entry);
+        ready.push({proposal: entry.proposal, target: entry.target, paragraph: entry.paragraph});
+      }
     }
-    const whole = paragraph.getRange('Content').getOoxml();
+    paragraphs.load('items/text');
     await context.sync();
-    if (!safeWordContent(whole.value, false)) {
-      throw new Error('This reference contains protected or complex Word content. Edit it manually.');
-    }
-    const links = wordLinks(whole.value);
-    const updating = Boolean(proposal.previous_url);
-    if (proposal.url && (updating ? links.length !== 1 || links[0] !== proposal.previous_url : links.length)) {
-      throw new Error('The Word link changed. Check the destination and rescan.');
-    }
-    if (proposal.before) {
-      if (proposal.before.length > 250 || proposal.before.includes('^')) {
-        throw new Error('This selection cannot be searched reliably in Word. Edit it manually.');
-      }
-      const matches = paragraph.getRange().search(proposal.before, {matchCase: true, matchWildcards: false});
-      matches.load('items/text');
-      await context.sync();
-      if (matches.items.length !== 1 || matches.items[0].text !== proposal.before) {
-        throw new Error('Word could not locate the text uniquely. Review this correction manually.');
-      }
-      const target = matches.items[0];
-      const fragment = target.getOoxml();
-      await context.sync();
-      const fragmentLinks = wordLinks(fragment.value);
-      if (updating) {
-        const doc = new DOMParser().parseFromString(whole.value, 'application/xml');
-        const link = doc.getElementsByTagNameNS('*', 'hyperlink')[0];
-        if (!safeWordContent(fragment.value, false) || fragmentLinks.length !== 1 ||
-            fragmentLinks[0] !== proposal.previous_url || link.textContent !== proposal.before ||
-            link.children.length !== 1 || link.getElementsByTagNameNS('*', 't').length !== 1) {
-          throw new Error('This DOI link has complex formatting. Check it in Word.');
-        }
-      } else if (!safeWordContent(fragment.value, proposal.after != null) || fragmentLinks.length) {
-        throw new Error('The selection includes a link or mixed Word formatting. Apply it manually.');
-      }
-      const edited = proposal.after == null ? target :
-        target.insertText(proposal.after, Word.InsertLocation.replace);
-      if (typeof proposal.italic === 'boolean') edited.font.italic = proposal.italic;
-      if (proposal.url) {
-        edited.font.italic = false;
-        edited.hyperlink = proposal.url;
-      }
-    } else {
-      if (!proposal.url) throw new Error('Cannot locate this edit in Word.');
-      const prefix = proposal.after.slice(0, -proposal.url.length);
-      let anchor = paragraph.getRange('Content');
-      if (prefix) anchor = anchor.insertText(prefix, Word.InsertLocation.end);
-      const inserted = anchor.insertText(proposal.url, Word.InsertLocation.end);
-      inserted.font.italic = false;
-      inserted.hyperlink = proposal.url;
-    }
+    for (const p of proposals) wordTarget(paragraphs, p);
+    onWrite?.();
+    for (const entry of ready) insertWordEdit(entry);
     await context.sync();
   });
+}
+
+function applyCorrection(proposal) {
+  return writeWordEdits([proposal]);
+}
+
+function wordProposal(ref, op) {
+  return {paragraph_index: ref.paragraph_index, reference_text: ref.text, links: ref.links,
+    before: op.edit?.before ?? op.original, after: op.edit?.after ?? op.change.replacement,
+    url: op.change.url, previous_url: op.change.previous_url, italic: op.change.italic};
+}
+
+function wordBatchPlan({ref, ops}) {
+  if (!lastScan.references.includes(ref) || ops.some(op => !available(ref).includes(op))) {
+    throw new Error('Selection changed. Review your choices again.');
+  }
+  const proposals = ops.map(op => wordProposal(ref, op));
+  // Word searches sometimes use an expanded anchor around a punctuation change.
+  const start = p => p.before ? ref.text.indexOf(p.before) : ref.text.length;
+  proposals.sort((a, b) => start(b) - start(a));
+  let limit = Infinity;
+  for (const p of proposals) {
+    const index = start(p);
+    if (index < 0 || index >= limit || index + (p.before?.length || 0) > limit) {
+      throw new Error('Reference ' + ref.reference_number + ' has overlapping Word ranges. Apply those edits individually.');
+    }
+    limit = index;
+  }
+  const expected = {...ref, extraction: {glassbox: {operations: ops.map(op => ({...op, selected: true}))}}};
+  const parts = transformed(expected);
+  return {ref, proposals, parts};
+}
+
+function checkWordResult({ref, proposals, parts}) {
+  const actual = lastScan.references[ref.reference_number - 1];
+  if (!actual || actual.paragraph_index !== ref.paragraph_index ||
+      actual.text !== parts.map(part => part.text).join('').trim()) return false;
+  const links = [...(ref.links || [])];
+  for (const proposal of proposals) {
+    if (proposal.previous_url) links[links.indexOf(proposal.previous_url)] = proposal.url;
+    else if (proposal.url) links.push(proposal.url);
+  }
+  if (JSON.stringify(links) !== JSON.stringify(actual.links || [])) return false;
+  let i = 0;
+  for (const part of parts) {
+    for (const char of part.text) {
+      if (!/\s/u.test(char) && typeof part.italic === 'boolean' && actual.italics?.[i] !== part.italic) return false;
+      i++;
+    }
+  }
+  return true;
+}
+
+async function applyWordBatch(batch, advance) {
+  if (working || !lastScan || !batch.length) return;
+  const table = inTable();
+  const first = batch[0].ref;
+  const resume = (advance && nextPending(first)) || first;
+  working = true;
+  updateActions();
+  let writing = false, error, plans;
+  try {
+    plans = batch.map(wordBatchPlan);
+    if (canMarkup && hasMarkup()) await clearReviewMarkup();
+    await writeWordEdits(plans.flatMap(item => item.proposals), () => {
+      writing = true;
+      statusLine.textContent = 'Applying ' + counts(batch) + '…';
+    });
+  } catch (e) {
+    error = e;
+  } finally {
+    working = false;
+    updateActions();
+  }
+  if (!writing) {
+    feedback('No edits applied. ' + error.message);
+    byId('review-feedback').scrollIntoView({block: 'nearest'});
+    return;
+  }
+  await scanWord(resume.reference_number);
+  if (!lastScan) {
+    statusLine.textContent += ' Check the edits in Word and use Undo if needed.';
+    return;
+  }
+  if (table) changeView(true);
+  const failed = plans.find(plan => !checkWordResult(plan));
+  if (error || failed) {
+    feedback('Check ' + (failed ? 'reference ' + failed.ref.reference_number : 'the changes') +
+      ' in Word. Some edits may have applied. Use Word Undo if needed.');
+  } else {
+    feedback('Applied and checked ' + counts(batch) + '.');
+  }
+  if (failed || !table) openReference((failed?.ref || resume).reference_number - 1);
+  else byId('review-feedback').scrollIntoView({block: 'nearest'});
 }
 
 async function applyWordOperation(ref, op) {
@@ -129,9 +274,7 @@ async function applyWordOperation(ref, op) {
   updateActions();
   try {
     if (canMarkup && hasMarkup()) await clearReviewMarkup();
-    await applyCorrection({paragraph_index: ref.paragraph_index, reference_text: ref.text,
-      before: op.edit?.before ?? op.original, after: op.edit?.after ?? op.change.replacement,
-      url: op.change.url, previous_url: op.change.previous_url, italic: op.change.italic});
+    await applyCorrection(wordProposal(ref, op));
   } catch (error) {
     statusLine.textContent = error.message;
     statusLine.tabIndex = -1;
@@ -360,6 +503,7 @@ async function scanParagraphs(paragraphs) {
 
 async function scanWord(resume) {
   const previous = lastScan;
+  clearFeedback();
   byId('settings').open = false;
   corrections.open = false;
   markupTools.open = false;

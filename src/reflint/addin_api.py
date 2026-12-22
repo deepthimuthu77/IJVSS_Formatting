@@ -211,6 +211,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/word/taskpane.js': ('word/taskpane.js', 'text/javascript; charset=utf-8'),
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
+                  '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
                   '/word/review.js': ('word/review.js', 'text/javascript; charset=utf-8'),
                   '/config.js': ('config.js', 'text/javascript; charset=utf-8'),
                   '/shared/style.css': ('shared/style.css', 'text/css; charset=utf-8'),

@@ -19,7 +19,9 @@ async function open(t, width) {
 
 async function check(page) {
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
-  const violations = await page.evaluate(async () => (await axe.run()).violations.map(v => v.id));
+  await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
+  const violations = await page.evaluate(async () => (await axe.run()).violations.map(v =>
+    [v.id, v.nodes.slice(0, 2).map(n => [n.target, n.failureSummary])]));
   assert.deepEqual(violations, []);
 }
 
@@ -131,6 +133,7 @@ test('Word pane uses the same checks and targets one verified run', async t => {
         insertText(value) { ref.text = ref.text.replace(text, value); return this; }
       }]})
     };
+    ref.select = () => { window.jumped = 1; };
     ref.getRange = () => range;
     const paragraphs = {load() {}, items: [{text: 'References'}, ref,
       {text: 'Editorial statement', styleBuiltIn: 'Heading2'}, {text: 'Leave this paragraph untouched'}]};
@@ -227,4 +230,97 @@ test('large Word scan keeps paragraph locations across requests and blank lines'
   assert.equal(await page.innerText('#current'), 'Reference 1000');
   await page.getByText('Go to reference in Word').click();
   await page.waitForFunction(() => window.jumped === 1100);
+});
+
+test('batch approvals isolate filtered picks, support undo and advance through references', async t => {
+  const page = await open(t, 1280);
+  await page.goto(url);
+  await page.click('#paste-tab');
+  await page.fill('#text', Array.from({length: 28}, (_, i) =>
+    'A. Rao. 2024, Road safety in town ' + (i + 1) + ', IEEE Access, 15, 12–23.').join('\n'));
+  await page.click('#scan');
+  await page.click('#table-view');
+  await page.check('#pick-page');
+  assert.match(await page.innerText('#picked'), /in 25 references/);
+  await check(page);
+  await page.click('#page-next');
+  await page.click('#pick-filtered');
+  assert.match(await page.innerText('#picked'), /in 28 references/);
+  await page.fill('#query', 'town 28,');
+  assert.match(await page.innerText('#picked'), /in 1 reference · 27 hidden, excluded/);
+  await page.setViewportSize({width: 320, height: 670});
+  await page.click('#confirm-picks');
+  await check(page);
+  await page.click('#cancel-picks');
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+  await page.click('#confirm-picks');
+  assert.equal(await page.locator('#approval-rows details').count(), 1);
+  await page.click('#approve-picks');
+  assert.match(await page.innerText('#selected'), /^1 change selected/);
+  await page.getByText('Undo approval').click();
+  assert.match(await page.innerText('#selected'), /^0 changes/);
+  await page.fill('#query', '');
+  await page.click('#unpick');
+  await check(page);
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.click('#focus-view');
+  await page.click('.flow-actions .primary');
+  assert.equal(await page.innerText('#current'), 'Reference 2');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'current');
+  await page.keyboard.press('Alt+ArrowLeft');
+  assert.equal(await page.innerText('#current'), 'Reference 1');
+  assert.match(await page.innerText('#preview'), /2024\. Road/);
+});
+
+test('Word checks every selected target before writing and rescans once per batch', async t => {
+  const page = await open(t, 340);
+  await page.addInitScript(() => {
+    window.Office = {HostType: {Word: 'Word'}, context: {document: {}},
+      onReady: async callback => callback({host: 'Word'})};
+    const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:body><w:p><w:r><w:t>word</w:t></w:r></w:p></w:body></w:document>';
+    const items = window.items = [{text: 'References'}];
+    window.writes = 0;
+    for (let i = 1; i <= 3; i++) {
+      const ref = {text: 'A. Rao. 2024, Road safety in town ' + i + ', IEEE Access, 15, 12–23.',
+        select() { window.jumped = i; }};
+      ref.getRange = () => ({
+        getOoxml: () => ({value: xml}),
+        getTextRanges: () => ({load() {}, items: [{text: ref.text, font: {italic: false}}]}),
+        search: text => ({load() {}, items: [{
+          text, getOoxml: () => ({value: xml}), select() { window.jumped = i; },
+          insertText(value) { window.writes++; ref.text = ref.text.replace(text, value); return this; }
+        }]})
+      });
+      items.push(ref);
+    }
+    window.Word = {InsertLocation: {replace: 'replace'},
+      run: callback => callback({document: {body: {paragraphs: {items, load() {}}}}, sync: async () => {}})};
+  });
+  let scans = 0;
+  page.on('request', r => { if (r.url().endsWith('/scan')) scans++; });
+  await page.goto(url + '/taskpane.html');
+  await page.click('#scan');
+  await page.click('#table-view');
+  await check(page);
+  for (const row of await page.locator('#edit-rows tr').all()) {
+    await row.locator('summary').click();
+    await row.locator('label').filter({hasText: '2024,'}).locator('input').check();
+    assert.ok(await row.locator('.row-pick').evaluate(el => el.indeterminate));
+  }
+  await page.click('#confirm-picks');
+  await page.evaluate(() => { window.items[3].text += 'X'; });
+  await page.click('#approve-picks');
+  await page.getByText(/No edits applied/).waitFor();
+  assert.equal(await page.evaluate(() => window.writes), 0);
+  await page.evaluate(() => { window.items[3].text = window.items[3].text.slice(0, -1); });
+  await page.click('#confirm-picks');
+  await page.click('#approve-picks');
+  await page.getByText(/Applied and checked 3 edits/).waitFor();
+  assert.equal(scans, 2);
+  assert.equal(await page.evaluate(() => window.writes), 3);
+  assert.ok(await page.evaluate(() => window.items.slice(1).every(r => r.text.includes('2024. Road'))));
+  await page.click('#focus-view');
+  await page.click('[aria-label="Next reference"]');
+  await page.waitForFunction(() => window.jumped === 2);
 });

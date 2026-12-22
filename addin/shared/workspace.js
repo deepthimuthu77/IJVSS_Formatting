@@ -13,15 +13,20 @@ function browseList(open, focus = false) {
     render();
   }
   button.setAttribute('aria-expanded', String(open));
-  button.textContent = open ? 'Return to reference' : 'Browse references';
+  button.textContent = 'List';
+  button.setAttribute('aria-label', open ? 'List · Return to reference' : 'List of references');
+  byId('focus-view').setAttribute('aria-pressed', String(!open));
   byId('queue').hidden = summary.hidden = !open;
   byId('detail').hidden = open;
   if (focus) (open ? byId('query') : byId('current') || button).focus();
 }
 
-byId('browse')?.addEventListener('click', () => browseList(byId('queue').hidden, true));
+byId('browse')?.addEventListener('click', () => {
+  if (inTable()) { setTable(false); render(); }
+  browseList(byId('queue').hidden, true);
+});
 byId('review-tools').addEventListener('keydown', event => {
-  if (event.key === 'Escape' && byId('browse') && !byId('queue').hidden && !byId('query').value) {
+  if (!inTable() && event.key === 'Escape' && byId('browse') && !byId('queue').hidden && !byId('query').value) {
     browseList(false, true);
   }
 });
@@ -41,6 +46,8 @@ function control(label, handler, style) {
 }
 
 function resetView() {
+  setTable(false);
+  clearFeedback();
   browseList(false);
   filter = 'all';
   page = 0;
@@ -89,11 +96,12 @@ function startList() {
 
 function openReference(index) {
   if (!visible[index]) return;
+  setTable(false);
   page = Math.floor(index / pageSize);
   activeReference = visible[index].reference_number;
   browseList(false);
   render();
-  byId('current')?.focus();
+  focusReference(visible[index]);
 }
 
 function render() {
@@ -114,6 +122,10 @@ function render() {
   byId('page-next').disabled = first + pageSize >= visible.length;
   byId('queue-count').textContent = rows.length ? (first + 1) + '–' + (first + rows.length) +
     ' of ' + visible.length : 'No matches';
+  if (inTable()) {
+    renderTable(rows);
+    return;
+  }
   if (!current) {
     const target = isBrowser ? detail : element('li', null, 'empty');
     target.append(element('h2', 'No matching references'), element('p', 'Try a different filter or search.'),
@@ -222,12 +234,14 @@ function operationLine(ref, op) {
   const manual = op.manual_only || (op.action === 'approve' && !op.change);
   if (op.change?.previous_url) message.append(element('p', 'Current target · ' + op.change.previous_url, 'hint'));
   message.append(element('small', manual || ref.protected ? 'Edit manually in Word' : wording[op.action]));
-  if (isBrowser && op.change && !ref.protected) {
+  if (isBrowser && editable(ref).includes(op)) {
     const label = element('label');
     const input = element('input');
     input.type = 'checkbox';
     input.checked = Boolean(op.selected);
     input.addEventListener('change', () => {
+      clearFeedback();
+      picks.delete(op);
       op.selected = input.checked;
       try { preview(ref); }
       catch (error) {
@@ -235,6 +249,7 @@ function operationLine(ref, op) {
         byId('export-status').textContent = error.message;
       }
       updateSelection();
+      reviewActions(byId('detail'), ref, visible.indexOf(ref));
       if (byId('narrow').value === 'selected' && !op.selected) {
         render();
         (byId('current') || byId('narrow')).focus();
@@ -244,7 +259,7 @@ function operationLine(ref, op) {
     line.append(label);
   } else {
     line.append(message);
-    if (!isBrowser && op.change && !ref.protected) {
+    if (!isBrowser && editable(ref).includes(op)) {
       line.append(control(op.change.italic != null ? 'Apply formatting' : 'Apply fix',
         () => applyWordOperation(ref, op)));
     }
@@ -340,22 +355,28 @@ function renderDetail(ref, index) {
     return;
   }
   preview(ref);
+  reviewActions(detail, ref, index);
   const formatting = element('section', null, 'lane');
   const ops = box.operations.filter(op => !['linked', 'skip'].includes(op.action));
   const tools = element('div', null, 'row lane-header');
   tools.append(element('h3', 'Formatting · ' + ops.length));
   formatting.append(tools);
-  if (isBrowser && !ref.protected && ops.filter(op => op.change).length > 1) {
+  const choices = editable(ref);
+  if (isBrowser && choices.length > 1) {
     const toggle = control('', () => {
-      const select = ops.some(op => op.change && !op.selected);
-      for (const op of ops) if (op.change) op.selected = select;
+      clearFeedback();
+      const select = choices.some(op => !op.selected);
+      for (const op of choices) {
+        picks.delete(op);
+        op.selected = select;
+      }
       updateSelection();
       render();
       (byId('choose-entry') || byId('current') || byId('narrow')).focus();
     }, 'link');
     toggle.id = 'choose-entry';
     function updateLabel() {
-      const all = ops.every(op => !op.change || op.selected);
+      const all = choices.every(op => op.selected);
       toggle.textContent = all ? 'Deselect all' : 'Select all';
       toggle.setAttribute('aria-label', toggle.textContent + ' proposed edits for this reference');
     }
@@ -396,5 +417,12 @@ function renderDetail(ref, index) {
 
 byId('query').addEventListener('input', startList);
 byId('narrow').addEventListener('change', startList);
-byId('page-back').addEventListener('click', () => openReference((page-1)*pageSize));
-byId('page-next').addEventListener('click', () => openReference((page+1)*pageSize));
+function turnPage(direction) {
+  if (!inTable()) return openReference((page + direction) * pageSize);
+  page += direction;
+  activeReference = null;
+  render();
+  byId('pick-page').focus();
+}
+byId('page-back').addEventListener('click', () => turnPage(-1));
+byId('page-next').addEventListener('click', () => turnPage(1));

@@ -106,16 +106,19 @@ function updateSelection() {
   const count = lastScan.references.reduce((sum, ref) => sum + selectedOps(ref).length, 0);
   byId('selected').textContent = count + (count === 1 ? ' change selected' : ' changes selected');
   byId('reset-selection').disabled = !count;
-  byId('select-minor').disabled = !lastScan.references.some(ref => !ref.protected &&
-    ref.extraction.glassbox.operations.some(op => op.action === 'auto' && op.change && !op.selected));
+  byId('select-minor').disabled = !lastScan.references.some(ref =>
+    available(ref).some(op => op.action === 'auto'));
   exportStatus.textContent = '';
 }
 
 function bulk(select) {
+  clearFeedback();
   for (const ref of lastScan.references) {
-    for (const op of ref.extraction.glassbox.operations) {
-      if (!select) op.selected = false;
-      else if (op.action === 'auto' && op.change && !ref.protected) op.selected = true;
+    for (const op of editable(ref)) {
+      if (!select || op.action === 'auto') {
+        op.selected = select;
+        picks.delete(op);
+      }
     }
   }
   updateSelection();
@@ -128,6 +131,8 @@ byId('reset-selection').onclick = () => bulk(false);
 byId('restart').onclick = () => {
   if (reports.some(data => data.references.some(ref => ref.done || selectedOps(ref).length)) &&
       !confirm('Leave this review? All document selections and review progress will be cleared.')) return;
+  setTable(false);
+  clearFeedback();
   reports = [];
   lastScan = null;
   visible = [];
