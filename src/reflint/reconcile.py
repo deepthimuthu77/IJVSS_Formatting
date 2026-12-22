@@ -130,6 +130,10 @@ def reconcile(text, extracted, work=None):
             reasons.append('Multiple DOI candidates')
     elif fields.get('doi'):
         reasons.append('Unconfirmed DOI')
+    locator = re.search(r',\s*(0\d+)\.?$', body)
+    if locator and fields.get('pages') and fields['pages'].isdigit():
+        if locator[1].lstrip('0') == fields['pages'].lstrip('0'):
+            fields['pages'] = locator[1]
     year = YEAR.search(body)
     if not year:
         reasons.append('Missing year')

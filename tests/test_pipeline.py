@@ -18,6 +18,14 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_literal_zero_padded_locator(self):
+        text = TEXT.replace('45-53', '012034')
+        result = reconcile(text, dict(FIELDS, pages='12034'))
+        self.assertEqual(result['fields']['pages'], '012034')
+        self.assertTrue(result['review'])
+        self.assertFalse(reconcile(text, result['fields'])['recovered_fields'])
+        self.assertEqual(reconcile(text, FIELDS)['fields']['pages'], '45-53')
+
     @patch('reflint.pipeline.time.sleep')
     @patch('reflint.pipeline.cached_request')
     def test_retry_only_transient_lookup(self, request, sleep):
