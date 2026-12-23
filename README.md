@@ -27,16 +27,32 @@ The built-in parser runs locally. Crossref lookups and both GROBID engines are o
 
 ## Quickstart
 
-Start with **Git and Python 3.11**. The browser workspace and CLI run from the
-source checkout. You can try both without Word, Docker, Node.js or an API key.
+Choose [Windows](#windows), [Linux](#linux), [macOS](#macos) or
+[another Unix system](#other-unix-systems). The browser workspace and CLI run
+from the source checkout. You can try both without Word, Docker, Node.js or an
+API key.
+
+Use **Git and Python 3.11** for the tested setup. Install any missing tools
+before cloning the repository.
+
+| System | Prerequisites |
+| --- | --- |
+| Windows | Git and Python 3.11 with the Python launcher |
+| Debian or Ubuntu | `sudo apt update` then `sudo apt install git python3 python3-venv` including [venv support](https://packages.ubuntu.com/noble/python3-venv) |
+| Fedora | `sudo dnf install git python3.11` with [Python 3.11](https://packages.fedoraproject.org/pkgs/python3.11/python3.11/) |
+| macOS with Homebrew | `brew install git python@3.11` with [Python 3.11](https://formulae.brew.sh/formula/python@3.11) |
+| Other Unix systems | Use your package manager for Git and Python 3.11 with [venv and pip](https://docs.python.org/3.11/library/venv.html). |
+
+If you already have this repository, open its root directory and skip the clone step.
 
 ~~~sh
 git clone https://github.com/deepthimuthu77/RefLint--IJVSS_Formatting.git
 cd RefLint--IJVSS_Formatting
 ~~~
 
-<details open>
-<summary><strong>Windows PowerShell</strong></summary>
+### Windows
+
+Run these commands in PowerShell.
 
 ~~~powershell
 py -3.11 -m venv .venv
@@ -46,28 +62,72 @@ python -m pip install -r requirements.txt
 python -m reflint web
 ~~~
 
-</details>
+If PowerShell blocks activation, set `PYTHONPATH` as shown and use
+`.\.venv\Scripts\python.exe` in place of `python`.
 
-<details>
-<summary><strong>macOS and Linux</strong></summary>
+### Linux
+
+Check `python3 --version` first. These commands use the distribution's Python
+on Debian or Ubuntu with Python 3.11 or newer. On Fedora or if your default
+Python is older, use `python3.11 -m venv .venv` for the first line after
+installing Python 3.11 and its matching venv package.
+
+~~~sh
+python3 -m venv .venv
+. .venv/bin/activate
+export PYTHONPATH="$PWD/src"
+python -m pip install -r requirements.txt
+python -m reflint demo
+python -m reflint web
+~~~
+
+### macOS
+
+Open Terminal and run these commands from the repository root using zsh or Bash.
 
 ~~~bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 export PYTHONPATH="$PWD/src"
 python -m pip install -r requirements.txt
+python -m reflint demo
 python -m reflint web
 ~~~
 
-</details>
+For the desktop Word workflow, see [Word on macOS](#word-on-macos).
+
+### Other Unix systems
+
+Use a POSIX shell such as `sh`. If your interpreter is named `python3`, check its
+version and substitute that name for `python3.11` below.
+
+~~~sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+export PYTHONPATH="$PWD/src"
+python -m pip install -r requirements.txt
+python -m reflint demo
+python -m reflint web
+~~~
+
+On systems such as FreeBSD, package availability varies. If pip needs to
+compile a dependency, check your platform's build requirements for that
+package. For a terminal-only session, stop after the demo and use the
+[CLI commands](#command-line).
+
+### Open the workspace
 
 Open [the workspace](http://127.0.0.1:8767/) and keep the terminal running.
 If the port is busy, run `python -m reflint web --port 0` and open the address it prints.
 Stop the server with Ctrl+C.
 
-In a new terminal, return to the repository root, activate the environment and set
-`PYTHONPATH` again. If PowerShell blocks activation, set `PYTHONPATH` and use
-`.\.venv\Scripts\python.exe` in place of `python` in the commands above and below.
+In a new terminal, return to the repository root and repeat the activation
+and `PYTHONPATH` steps. On Linux, macOS and Unix you can also launch directly
+without activating the environment.
+
+~~~sh
+PYTHONPATH="$PWD/src" .venv/bin/python -m reflint web
+~~~
 
 ### Reproduce the preview
 
@@ -187,6 +247,8 @@ scan. Stop the containers with `docker compose stop crf deep` to free memory.
 
 The [Word manifest](addin/manifest.xml) points to `https://localhost:8765`.
 Run the HTTPS service separately from the browser workspace.
+On Linux and other Unix systems, use the browser to review DOCX files and
+download corrected copies.
 
 <details>
 <summary><strong>Set up the add-in for local testing on Windows</strong></summary>
@@ -214,6 +276,32 @@ python -m reflint.addin_api --host 127.0.0.1 --port 8765 --cert addin/certs/loca
    Open a disposable manuscript copy and choose **Take a quick tour**.
 
 </details>
+
+#### Word on macOS
+
+Quit Word. In Terminal, activate the environment and set `PYTHONPATH` as in the
+[macOS quickstart](#macos). Install [mkcert](https://github.com/FiloSottile/mkcert)
+with `brew install mkcert` if needed. The `mkcert -install` command adds a
+local certificate authority to your trust store. Follow your organization's
+certificate policy and keep the private key out of Word's add-in folder.
+
+~~~sh
+mkdir -p addin/certs
+mkcert -install
+mkcert -cert-file addin/certs/localhost.pem -key-file addin/certs/localhost-key.pem localhost 127.0.0.1
+wef="$HOME/Library/Containers/com.microsoft.Word/Data/Documents/wef"
+mkdir -p "$wef"
+cp -i addin/manifest.xml "$wef/RefLint.xml"
+python -m reflint.addin_api --host 127.0.0.1 --port 8765 \
+  --cert addin/certs/localhost.pem --key addin/certs/localhost-key.pem
+~~~
+
+Keep the service running and check [the HTTPS health endpoint](https://localhost:8765/health).
+Reopen Word, open a disposable copy of a document and choose **Home > Add-ins >
+RefLint**. See [Microsoft's Mac sideloading guide](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/sideload-an-office-add-in-on-mac)
+if the add-in does not appear.
+
+#### Review in Word
 
 Leave **Apply safe punctuation during the scan** off for a read-only scan.
 **Apply in Word** writes to the open document. Use Word Undo for document edits,
@@ -276,14 +364,25 @@ In the pull request, describe the user-visible change and the checks you ran.
 <summary><strong>Browser, accessibility and regression checks</strong></summary>
 
 With Chrome installed and the web workspace running on port 8767, open a second
-PowerShell terminal and repeat the environment setup. If using a different port,
-set `$env:REFLINT_TEST_PORT` to its number.
+terminal and repeat the activation and `PYTHONPATH` steps. If using a different
+port, set `REFLINT_TEST_PORT` to its number in that terminal.
+
+**Windows PowerShell**
 
 ~~~powershell
 npm install --prefix "$env:TEMP\reflint-ui-tests" --ignore-scripts playwright-core axe-core
 $env:NODE_PATH = "$env:TEMP\reflint-ui-tests\node_modules"
 $env:PYTHON = (Get-Command python).Source
 node --test tests/workspace.browser.cjs
+~~~
+
+**Linux, macOS and Unix systems with Google Chrome**
+
+~~~sh
+test_dir=$(mktemp -d)
+npm install --prefix "$test_dir" --ignore-scripts playwright-core axe-core
+NODE_PATH="$test_dir/node_modules" PYTHON="$PWD/.venv/bin/python" \
+  node --test tests/workspace.browser.cjs
 ~~~
 
 The browser tests simulate Office APIs. For Word changes, also check scan, apply,
