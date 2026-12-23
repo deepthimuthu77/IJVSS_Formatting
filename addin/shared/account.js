@@ -51,7 +51,7 @@ const localAccount = (() => {
           NotAllowedError: 'Unlock was cancelled or unavailable. Try again or use the recovery code.',
           OperationError: 'Could not unlock. Check your password or recovery code.',
           SecurityError: 'Device unlock is unavailable here. Use your recovery code or password.',
-          NotSupportedError: 'Device unlock is unavailable here. Keep your recovery code.'
+          NotSupportedError: 'This passkey cannot unlock your saves here. Use your local password or recovery code.'
         })[e.name] || e.message;
         status.scrollIntoView({block: 'nearest'});
       } finally {
@@ -98,7 +98,19 @@ const localAccount = (() => {
       return;
     }
     const enable = action('Set up ' + deviceName(), async () => {
-      await account.enroll();
+      try {
+        await account.enroll();
+      } catch (error) {
+        if (error.name !== 'NotSupportedError') throw error;
+        enable.hidden = true;
+        tip.textContent = 'Quick sign-in was not enabled. This provider cannot unlock encrypted saves with ' +
+          deviceName() + ' here. Continue with your local password and keep the recovery code. Your saves are unchanged.';
+        status.textContent = '';
+        tip.setAttribute('role', 'status');
+        tip.scrollIntoView({block: 'nearest'});
+        return;
+      }
+      tip.remove();
       enable.replaceWith(element('p', 'Quick sign-in and password recovery enabled.', 'hint'));
       status.textContent = '';
     });
@@ -108,12 +120,16 @@ const localAccount = (() => {
     (async () => {
       let available = false;
       try {
-        available = location.hostname === 'localhost' &&
+        available = location.hostname === 'localhost' && Boolean(navigator.credentials?.get && navigator.credentials.create) &&
           await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        if (available && PublicKeyCredential.getClientCapabilities) {
+          const capabilities = await PublicKeyCredential.getClientCapabilities();
+          if (capabilities['extension:prf'] === false) available = false;
+        }
       } catch { /* Some Word hosts lack WebAuthn. */ }
       enable.hidden = !available;
       tip.textContent = available ?
-        'Optional · Use ' + deviceName() + ' for quick sign-in and password recovery. Approve both prompts if asked. Your system chooses the verification method. Your passkey provider may sync the passkey.' :
+        'Optional · Try ' + deviceName() + ' for quick sign-in. First create a passkey, then verify it to check encrypted saves. Wait for confirmation. Your provider may sync or retain the passkey even if setup fails.' :
         deviceName() + ' is unavailable here. Use your local password and keep the recovery code safe.';
     })();
   }

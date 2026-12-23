@@ -93,8 +93,11 @@ const localVault = (() => {
       extensions: {prf: {eval: {first: device.salt}}}
     }});
     const secret = result?.getClientExtensionResults().prf?.results?.first;
-    if (!secret || secret.byteLength !== 32 || encode(new Uint8Array(result.rawId)) !== encode(device.id)) {
-      throw new Error('This device cannot unlock encrypted saves. Use your password or recovery code.');
+    if (!result || encode(new Uint8Array(result.rawId)) !== encode(device.id)) {
+      throw new Error('The selected passkey did not match. Use the original passkey or your password.');
+    }
+    if (secret?.byteLength !== 32) {
+      throw new DOMException('This passkey cannot unlock encrypted saves.', 'NotSupportedError');
     }
     return aes(secret);
   }
@@ -102,6 +105,7 @@ const localVault = (() => {
   async function account(name, record, master) {
     const key = await aes(decode(master));
     const recentId = await fingerprint(['latest', master]);
+    let pending;
     return {
       name, hasDevice: () => Boolean(record.device),
       async latest() {
@@ -109,20 +113,25 @@ const localVault = (() => {
         return box && unseal(key, recentId, box);
       },
       async enroll() {
-        const created = await navigator.credentials.create({publicKey: {
-          rp: {name: 'RefLint Local'}, user: {id: random(32), name, displayName: name},
-          challenge: random(32), timeout: 60000, attestation: 'none',
-          pubKeyCredParams: [-7, -257].map(alg => ({type: 'public-key', alg})),
-          authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required',
-            residentKey: 'preferred'}, extensions: {prf: {}}
-        }});
-        if (!created?.getClientExtensionResults().prf?.enabled) {
-          throw new Error('Your passkey provider cannot unlock encrypted saves. Keep your recovery code.');
+        if (!pending) {
+          const salt = random(32);
+          const created = await navigator.credentials.create({publicKey: {
+            rp: {name: 'RefLint Local'}, user: {id: random(32), name, displayName: name},
+            challenge: random(32), timeout: 60000, attestation: 'none',
+            pubKeyCredParams: [-7, -257].map(alg => ({type: 'public-key', alg})),
+            authenticatorSelection: {authenticatorAttachment: 'platform', userVerification: 'required',
+              residentKey: 'preferred'}, extensions: {prf: {eval: {first: salt}}}
+          }});
+          if (!created?.rawId?.byteLength) throw new DOMException('No passkey created.', 'NotAllowedError');
+          pending = {id: new Uint8Array(created.rawId), salt};
         }
-        const device = {id: new Uint8Array(created.rawId), salt: random(32)};
+        // Test the same verified operation used at sign-in. Registration flags
+        // alone cannot establish whether the provider will return a usable key.
+        const device = pending;
         device.box = await seal(await platformKey(device), 'device:' + name, master);
         const revision = await write('accounts', name, record.revision, {...record, device});
         record = {...record, revision, device};
+        pending = null;
       },
       async changePassword(password) {
         const code = hex(random(16)).match(/.{4}/g).join('-');

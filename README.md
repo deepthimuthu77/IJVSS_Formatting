@@ -132,6 +132,10 @@ address. Close the extra server and reopen the original address.
   Hello**. On Linux look for **screen lock**. The system chooses how to verify
   you. Support varies by browser, device and Word host. Your passkey provider
   may sync the passkey. RefLint keeps review saves in this profile.
+  If setup says **Quick sign-in was not enabled**, use your local password.
+  Some providers can create a passkey but cannot supply the encryption key
+  RefLint needs. Setup checks both steps before enabling device recovery.
+  The provider may retain a passkey even if that check fails.
 - **Forgot password?** Choose your local name. Use the previously enrolled
   device or your recovery code. Set a new password and keep the replacement
   code. Without either recovery method, a forgotten password cannot be reset.

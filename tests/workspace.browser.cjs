@@ -159,7 +159,19 @@ for (const [platform, label] of [['macOS', 'Touch ID'], ['Windows', 'Windows Hel
       protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasPrf: true,
       hasResidentKey: true, hasUserVerification: true, isUserVerified: true
     }});
-    await page.addInitScript(platform => Object.defineProperty(navigator, 'userAgentData', {value: {platform}}), platform);
+    await page.addInitScript(platform => {
+      Object.defineProperty(navigator, 'userAgentData', {value: {platform}});
+      // Registration can omit the extension or report false even when a
+      // subsequent verification can evaluate the credential's PRF.
+      const results = PublicKeyCredential.prototype.getClientExtensionResults;
+      PublicKeyCredential.prototype.getClientExtensionResults = function () {
+        if (this.response instanceof AuthenticatorAttestationResponse) {
+          if (platform === 'macOS') return {};
+          if (platform === 'Windows') return {prf: {enabled: false}};
+        }
+        return results.call(this);
+      };
+    }, platform);
     await page.goto(url);
     await createLocal(page);
     await page.click('#account-menu');
@@ -171,6 +183,30 @@ for (const [platform, label] of [['macOS', 'Touch ID'], ['Windows', 'Windows Hel
     await page.reload();
     await page.getByText('Forgot password?').click();
     await page.getByText('Recover with ' + label).click();
+    await page.getByText('Choose a new local password').waitFor();
+  });
+
+  test(label + ' leaves password and recovery usable when the device provides no encryption key', async t => {
+    const page = await open(t, 380);
+    const client = await page.context().newCDPSession(page);
+    await client.send('WebAuthn.enable');
+    await client.send('WebAuthn.addVirtualAuthenticator', {options: {
+      protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasPrf: false,
+      hasResidentKey: true, hasUserVerification: true, isUserVerified: true
+    }});
+    await page.addInitScript(platform => Object.defineProperty(navigator, 'userAgentData', {value: {platform}}), platform);
+    await page.goto(url);
+    const code = await createLocal(page);
+    await page.click('#account-menu');
+    await page.getByText('Set up ' + label).click();
+    await page.getByText(/Quick sign-in was not enabled/).waitFor();
+    await page.reload();
+    await signIn(page);
+    await page.reload();
+    await page.getByText('Forgot password?').click();
+    assert.equal(await page.getByText('Recover with ' + label).isVisible(), false);
+    await page.fill('#local-code', code);
+    await page.click('#local-account .primary');
     await page.getByText('Choose a new local password').waitFor();
   });
 }
