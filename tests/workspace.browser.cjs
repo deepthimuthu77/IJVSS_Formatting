@@ -54,11 +54,14 @@ test('keyboard review, safe selection, filtering and download', async t => {
   await page.goto(url);
   await check(page);
   await page.click('#help');
+  assert.match(await page.innerText('#guide'), /Editorial.*Verify only/);
   await page.getByText('Close help').press('Enter');
   assert.equal(await page.isVisible('dialog'), false);
   await page.locator('#example').press('Enter');
   await page.locator('#scan').press('Enter');
   await page.waitForSelector('#current');
+  const count = name => page.locator('#summary button').filter({hasText: name}).locator('span').innerText().then(Number);
+  assert.equal(await count('Needs review'), await count('Editorial') + await count('Verify only'));
   await check(page);
   await page.locator('.operation input').first().press('Space');
   assert.match(await page.innerText('#preview'), /2024\. Road/);
