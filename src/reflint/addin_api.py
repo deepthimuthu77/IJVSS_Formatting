@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cert', type=Path)
     parser.add_argument('--key', type=Path)
@@ -357,7 +357,7 @@ def main():
     parser.add_argument('--doi-cache', type=Path,
                         default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),
                         help='Local SQLite cache for Crossref metadata')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.web:
         args.host, args.no_tls = '127.0.0.1', True
     server = ThreadingHTTPServer((args.host, args.port), Handler)
