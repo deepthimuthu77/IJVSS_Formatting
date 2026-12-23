@@ -212,6 +212,11 @@ be equivalent even when the page range disagrees. An issue omitted in print
 stays omitted. DOI identity, source formatting and editorial approval remain
 separate checks. An identity conflict always stays in review.
 
+Use the DOI filters in either editor to distinguish a failed request, an
+absent Crossref record, an uncertain match and a conflict. A failed lookup
+keeps the printed identifier unchanged and pending. Rescan to retry it.
+The API exposes this distinction in `glassbox.doi_check`.
+
 Both interfaces show one review panel per reference.
 **Formatting** covers disputed operations and edits needing approval.
 **Verification** covers unresolved bibliographic evidence.

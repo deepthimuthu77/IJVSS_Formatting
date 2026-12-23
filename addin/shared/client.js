@@ -76,6 +76,7 @@ function flagRepeats(refs) {
 }
 
 function matchesFilter(ref, category) {
+  if (category.startsWith('doi-')) return ref.extraction?.glassbox?.doi_check === category.slice(4);
   if (category === 'notices') return Boolean(ref.extraction?.publication?.notices.length);
   if (category === 'candidates') return Boolean(ref.extraction?.candidates?.length);
   if (category === 'citations') return Boolean(ref.citationIssue);

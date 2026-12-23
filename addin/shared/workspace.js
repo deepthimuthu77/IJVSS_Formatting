@@ -56,6 +56,11 @@ function resetView() {
   const options = [['all', 'All fields'], ['open', 'Not reviewed'], ['high', 'High confidence edits'],
     ['error', 'Errors'], ['warning', 'Warnings'], ['clear', 'No findings']];
   if (lastScan.references.some(r => matchesFilter(r, 'notices'))) options.push(['notices', 'Publication notices']);
+  for (const [state, label] of [['retry', 'Retry DOI verification'], ['not_found', 'No Crossref record'],
+    ['uncertain', 'Uncertain DOI matches'], ['conflict', 'DOI conflicts']]) {
+    const count = lastScan.references.filter(r => matchesFilter(r, 'doi-' + state)).length;
+    if (count) options.push(['doi-' + state, label + ' (' + count + ')']);
+  }
   if (lastScan.references.some(r => matchesFilter(r, 'candidates'))) options.push(['candidates', 'DOI candidates']);
   if (lastScan.references.some(r => r.citationIssue)) options.push(['citations', 'Citation checks']);
   const repeated = lastScan.references.filter(r => r.repeat || r.similar).length;
@@ -513,7 +518,9 @@ function renderDetail(ref, index) {
   const doi = {matched: 'DOI matched', unavailable: extraction.lookup_enabled ? 'DOI metadata unavailable' :
     'DOI not checked offline', no_doi: 'DOI omitted · Optional', uncertain: 'DOI match uncertain',
     conflict: 'DOI conflict'};
-  if (!extraction.lookup_error || extraction.lookup_error === 'unavailable') {
+  if (extraction.lookup_error === 'unavailable') {
+    verify.append(element('p', 'Crossref could not be reached. Rescan to retry verification.', 'attention'));
+  } else if (!extraction.lookup_error) {
     verify.append(element('p', extraction.decisions.doi === 'unresolved' ?
       'DOI requires manual review' : extraction.search_status ? 'No DOI printed' : doi[extraction.doi_status], 'hint'));
   }

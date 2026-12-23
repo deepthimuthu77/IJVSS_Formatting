@@ -3,6 +3,17 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {readFileSync} = require('node:fs');
 
+test('DOI filters separate retry, missing records and conflicts in both editors', () => {
+  const ui = vm.createContext({document: {getElementById: () => ({dataset: {}, addEventListener() {}})}});
+  vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), ui);
+  for (const state of ['retry', 'not_found', 'conflict', 'uncertain']) {
+    const ref = {extraction: {glassbox: {doi_check: state, needs_review: true}}};
+    assert.equal(ui.matchesFilter(ref, 'doi-' + state), true);
+    assert.equal(ui.matchesFilter(ref, 'doi-conflict'), state === 'conflict');
+    assert.equal(ui.matchesFilter(ref, 'manual'), true);
+  }
+});
+
 test('scan reads italics only within References and preserves Word paragraph indexes', async () => {
   const texts = ['Manuscript title', 'Main text', 'IV. References (2)', 'A. Rao.', '', 'B. Das.', 'Appendix', 'Supplement text'];
   const formattingReads = [];

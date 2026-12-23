@@ -33,10 +33,25 @@ class PipelineTests(unittest.TestCase):
             row, = review([CITED], 'local', ':memory:', online=True)
             self.assertEqual(request.call_count, attempts)
             self.assertEqual(row['lookup_error'], expected)
+            self.assertEqual(row['glassbox']['doi_check'],
+                             'not_found' if expected == 'not_found' else 'retry')
             self.assertEqual(row['doi_status'], 'unavailable')
             self.assertIn('doi', [entry['field'] for entry in row['review_fields']])
             self.assertIn('Crossref', ' '.join(row['glassbox']['verification']))
             self.assertEqual(row['plan']['text'], CITED)
+
+    def test_doi_check_distinguishes_missing_evidence_and_contradiction(self):
+        for reply, state in [(None, 'retry'), (dict(WORK, page=[]), 'retry'),
+                             (dict(WORK, DOI='10.1234/other'), 'conflict'), (WORK, 'matched')]:
+            with patch('reflint.pipeline.lookup', return_value=reply):
+                row, = review([CITED], 'local', None, online=True)
+            self.assertEqual(row['glassbox']['doi_check'], state)
+            if state != 'matched':
+                self.assertTrue(row['glassbox']['needs_review'])
+                self.assertFalse(any('url' in o.get('change', {}) for o in row['glassbox']['operations']))
+        offline, absent = review([CITED, TEXT], 'local', None)
+        self.assertEqual(offline['glassbox']['doi_check'], 'offline')
+        self.assertEqual(absent['glassbox']['doi_check'], 'no_doi')
 
     def test_isolate_bad_reference_and_protect_neighbours(self):
         from xml.etree.ElementTree import ParseError

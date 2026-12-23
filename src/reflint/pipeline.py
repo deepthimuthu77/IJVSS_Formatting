@@ -223,6 +223,8 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         if doi in replies and work is None:
             reply = replies[doi]
             status = reply if isinstance(reply, str) and reply in LOOKUP_MESSAGES else 'unavailable'
+            if isinstance(reply, dict):
+                status = 'invalid_response'
             row['lookup_error'] = status
             if status in LOOKUP_MESSAGES:
                 row['review'] = [LOOKUP_MESSAGES[status] if r == 'DOI metadata unavailable' else r
@@ -235,6 +237,13 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
         row['review_fields'] = review_fields(text, row, work)
         _, findings, edits = inspect_text(text, observed, doi_titles, reader=row['reader'])
         row['glassbox'] = glassbox(text, row, findings, edits, work)
+        # A provider failure leaves identity open, even when all printed fields parse.
+        check = row['doi_status']
+        if row.get('lookup_error'):
+            check = 'not_found' if row['lookup_error'] == 'not_found' else 'retry'
+        elif doi and not online:
+            check = 'offline'
+        row['glassbox']['doi_check'] = check
         if index in failures:
             for op in row['glassbox']['operations']:
                 if op['action'] not in ('linked', 'skip'):
