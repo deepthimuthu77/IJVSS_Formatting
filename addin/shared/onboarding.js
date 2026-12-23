@@ -6,7 +6,9 @@
         'Open a copy of your manuscript. Put References on a line of its own, then use one paragraph per entry.',
       'References', 'A. Rao. 2024, Road safety in cities, Transport Dynamics, 15, 12–23.'],
     ['Choose what leaves this device',
-      'Start with the local parser. CRF and deep learning require a running GROBID service. Scanning leaves your original unchanged.',
+      'Start with the local parser. CRF and deep learning require a running GROBID service. ' +
+      (isBrowser ? 'Scanning leaves your original unchanged.' :
+        'Leave Apply safe punctuation off for a read-only scan. Enabling it edits the open document during scanning.'),
       'Crossref is optional', 'DOI verification sends identifiers. A separate option sends titles when a DOI is missing.'],
     ['Start with Editorial',
       (isBrowser ? 'Use the filters above the results.' : 'Open List to see the filters.') +

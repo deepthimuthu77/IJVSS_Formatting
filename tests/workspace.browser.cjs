@@ -166,7 +166,11 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   });
   await page.goto(url + '/taskpane.html');
   await page.click('#start-tour');
-  for (let i = 0; i < 3; i++) await page.getByRole('button', {name: 'Next', exact: true}).click();
+  const tourNext = page.getByRole('button', {name: 'Next', exact: true});
+  await tourNext.click();
+  assert.match(await page.innerText('#tour'), /Leave Apply safe punctuation off/);
+  await tourNext.click();
+  await tourNext.click();
   await page.getByText('Open settings').click();
   assert.ok(await page.isVisible('#engine'));
   assert.equal(await page.isVisible('#review-tools'), false);
