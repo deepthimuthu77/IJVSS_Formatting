@@ -50,6 +50,24 @@ Use the same launcher next time. For a terminal-only walkthrough, run
 on Windows. For a server without automatic browser launch, use `start.py web --no-browser`
 with the same Python command.
 
+### Quick launch
+
+The normal web launcher creates a personal shortcut. Look for **Quick launch**
+on the welcome and final setup screens. You can return through **Guided setup**.
+Keep the project folder and its `.venv` in place.
+
+| Platform | Open RefLint next time | Optional pin button |
+| --- | --- | --- |
+| Windows | Search for **RefLint** in Start. | Choose **Pin to Start**. If File Explorer opens, right-click the selected shortcut and choose **Pin to Start** if available. **Add to desktop** creates a separate desktop icon. |
+| macOS | Double-click **RefLint.command** on your desktop. | **Pin to Dock** uses [dockutil](https://github.com/kcrawford/dockutil) if installed. Otherwise drag the selected file in Finder to the [Dock beside the Trash](https://support.apple.com/guide/mac-help/open-apps-from-the-dock-mh35859/mac). |
+| Linux or Unix desktop | Search your applications menu for **RefLint**. | **Pin to favorites** adds it to GNOME favorites when supported. Other desktops show instructions for their menu. |
+
+The shortcut starts the server and opens your default browser. If the same
+copy is running, it reopens its address. The launcher remembers the last
+port in the project's virtual environment. Keep using the same browser
+profile to reach your local saves. Explicit ports, terminal checks and
+`--no-browser` runs leave shortcuts alone.
+
 ### Your first session
 
 **Welcome to RefLint** opens in the browser. Check the operating system shown

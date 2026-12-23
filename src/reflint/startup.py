@@ -15,7 +15,7 @@ def platform_name():
     return 'Unix'
 
 
-def open_workspace(url):
+def open_workspace(url, *, wait=False):
     def launch():
         try:
             if webbrowser.open_new_tab(url):
@@ -28,4 +28,7 @@ def open_workspace(url):
             os.getenv('DISPLAY') or os.getenv('WAYLAND_DISPLAY') or os.getenv('BROWSER')):
         print('No desktop detected. Use the address above or run python -m reflint guide.')
         return
-    Thread(target=launch, daemon=True).start()
+    if wait:
+        launch()
+    else:
+        Thread(target=launch, daemon=True).start()

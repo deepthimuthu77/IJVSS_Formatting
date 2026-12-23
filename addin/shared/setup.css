@@ -66,6 +66,11 @@
   margin: 10px 0;
 }
 #welcome .setup-choice:has(:checked) { background: #f5f4ff; border-color: var(--brand); }
+#welcome .quick-launch { background: linear-gradient(135deg, #f4f5ff, #f0faf7); }
+#welcome .quick-launch button { color: var(--brand); border-color: #b4b5dc; min-height: 36px; }
+#welcome .quick-launch button:disabled { color: #116146; background: #e5f7f1; }
+#welcome .quick-launch [role=status]:empty { display: none; }
+#welcome .quick-launch small { margin-top: 10px; }
 #welcome .setup-choice:has(:disabled) { background: var(--paper); color: var(--soft); cursor: default; }
 #welcome .setup-choice:hover:has(:enabled) { border-color: var(--brand); }
 #welcome .setup-choice input { width: 18px; height: 18px; margin: 3px 0 0; flex-shrink: 0; }

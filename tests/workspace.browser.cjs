@@ -226,6 +226,34 @@ async function checkSpotlight(page, id) {
   }, id);
 }
 
+test('quick launch shows the installed shortcut and handles native pin results', async t => {
+  const page = await open(t, 360, true);
+  const requests = [];
+  let shortcut;
+  await page.route('**/health', route => route.fulfill({json: {shortcut, instance: 'test'}}));
+  await page.route('**/quick-launch', route => {
+    const req = route.request();
+    requests.push([req.postDataJSON().action, req.headers()['x-reflint-instance']]);
+    const result = req.postDataJSON().action === 'desktop' ? 'desktop' :
+      {start: 'explorer', desktop: 'finder', applications: 'pinned'}[shortcut];
+    return route.fulfill({json: {result}});
+  });
+  for (const [where, label, message] of [['start', 'Pin to Start', /right-click RefLint/],
+    ['desktop', 'Pin to Dock', /In Finder/], ['applications', 'Pin to favorites', /RefLint is pinned/]]) {
+    shortcut = where;
+    await page.goto(url);
+    const tip = page.locator('.quick-launch');
+    await tip.getByRole('button', {name: label}).click();
+    await tip.getByText(message).waitFor();
+    if (where === 'start') {
+      await tip.getByRole('button', {name: 'Add to desktop'}).click();
+      await tip.getByText('Added to desktop').waitFor();
+      await check(page);
+    }
+  }
+  assert.deepEqual(requests, ['pin', 'desktop', 'pin', 'pin'].map(action => [action, 'test']));
+});
+
 test('first launch guides the real scan, batch approval, download and rescan', async t => {
   const page = await open(t, 360, true);
   const requests = [];

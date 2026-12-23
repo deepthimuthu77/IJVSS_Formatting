@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .classifier import DEFAULT_MODEL, load_model
+from . import quick_launch
 from .formatting.operations import inspect_text
 from .verification.crossref_verify import clean_doi
 from .research.train_logistic import metadata_tokens
@@ -234,6 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             assets['/web/web.js'] = ('web/web.js', 'text/javascript; charset=utf-8')
         if route == '/health':
             return self._json(200, {'status': 'ok',
+                                    'instance': getattr(self.server, 'instance', None),
+                                    'shortcut': getattr(self.server, 'shortcut', 'manual'),
                                     'ml_fallback_enabled': self.server.reference_type_fallback is not None,
                                     'doi_metadata_available': bool(self.server.doi_titles)})
         if route not in assets:
@@ -263,7 +266,13 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != 'application/octet-stream':
                 return self.reject_request(415, 'Send a binary Word document.')
             return self.document(route)
-        if route not in ('/scan', '/proposals', '/extract', '/import', '/setup-check'):
+        if route == '/quick-launch':
+            if (not self.web or not getattr(self.server, 'instance', None)
+                    or self.headers.get_all('Origin') != ['http://' + self.headers['Host']]
+                    or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin')
+                    or self.headers.get('X-RefLint-Instance') != self.server.instance):
+                return self.reject_request()
+        elif route not in ('/scan', '/proposals', '/extract', '/import', '/setup-check'):
             return self._json(404, {'error': 'Not found'})
         if self.headers.get_content_type() != 'application/json':
             return self.reject_request(415, 'Send the scan request as JSON.')
@@ -276,6 +285,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('A JSON object is required.')
             if any(type(payload.get(flag, False)) is not bool for flag in ('online', 'search_titles')):
                 raise ValueError('Verification options must be true or false.')
+            if route == '/quick-launch':
+                if payload not in ({'action': 'pin'}, {'action': 'desktop'}):
+                    raise ValueError('Choose a supported shortcut action.')
+                return self._json(200, {'result': quick_launch.pin_shortcut(payload['action'])})
             if route == '/setup-check':
                 return self._json(200, {'ready': available(payload.get('engine'))})
             if route == '/import':
@@ -382,13 +395,25 @@ def main(argv=None, *, launch=False, fallback_port=False):
         args.host, args.no_tls = '127.0.0.1', True
     if not 0 <= args.port <= 65535:
         parser.error('Choose a port from 0 to 65535.')
+    desktop = (args.web and launch and fallback_port and args.port == quick_launch.DEFAULT_PORT
+               and not args.no_ml and args.model == DEFAULT_MODEL)
+    preferred = args.port
+    if desktop:
+        preferred, running = quick_launch.previous_workspace()
+        if running:
+            address = f'http://localhost:{preferred}'
+            print(f'Reopening RefLint: {address}', flush=True)
+            open_workspace(address, wait=True)
+            return
     try:
         try:
-            server = WorkspaceServer((args.host, args.port), Handler)
+            server = WorkspaceServer((args.host, preferred), Handler)
         except OSError:
             if not (args.web and fallback_port and args.port):
                 raise
-            for port in range(args.port + 1, min(65536, args.port + 11)):
+            for port in range(args.port, min(65536, args.port + 11)):
+                if port == preferred:
+                    continue
                 try:
                     server = WorkspaceServer((args.host, port), Handler)
                     break
@@ -396,7 +421,7 @@ def main(argv=None, *, launch=False, fallback_port=False):
                     continue
             else:
                 raise
-            print('Default port busy. Accounts and saves are separate at each address.', file=sys.stderr)
+            print('Preferred port busy. Accounts and saves are separate at each address.', file=sys.stderr)
     except OSError as exc:
         parser.error(f'Cannot start on {args.host}:{args.port}. Check for a running server '
                      f'or choose another port with --port. {exc}')
@@ -418,6 +443,9 @@ def main(argv=None, *, launch=False, fallback_port=False):
     address = f'{scheme}://{hostname}:{server.server_port}'
     print(f'RefLint: {address}', flush=True)
     with server:
+        if desktop:
+            server.shortcut = quick_launch.install_shortcut()
+            quick_launch.remember_workspace(server)
         if args.web and launch:
             open_workspace(address)
         server.serve_forever()

@@ -1,4 +1,4 @@
-// Setup only checks explicitly requested services. It never runs shell commands.
+// External setup commands are instructions. Shortcut actions use a fixed local API.
 (() => {
   const key = 'reflint.setup.v1.' + (isBrowser ? 'web' : 'word');
   const launch = byId('open-setup');
@@ -29,6 +29,74 @@
     if (/^Mac/i.test(id)) return 'macOS';
     if (/Linux/i.test(id)) return 'Linux';
     return 'Unix';
+  }
+
+  const shortcuts = {
+    start: 'Find RefLint in the Windows Start menu. Pin it for faster access or add a desktop icon.',
+    desktop: 'Next time, double-click RefLint.command on your Mac desktop.',
+    applications: 'Next time, open the applications menu and search for RefLint.',
+    conflict: 'An existing RefLint shortcut was left untouched. Use the start script in this folder to reopen this copy.',
+    unavailable: 'A shortcut could not be created. Reopen RefLint with the same start script in this folder.',
+    manual: 'To create a shortcut, run the start script without extra options on a desktop computer.'
+  };
+  const shortcut = isBrowser ? fetch('/health', {cache: 'no-store'})
+    .then(response => response.json()).catch(() => ({shortcut: 'unavailable'})) : null;
+
+  function launchTip() {
+    if (!shortcut) return;
+    const tip = element('div', null, 'setup-sample quick-launch');
+    tip.append(element('strong', 'Quick launch'));
+    stage.append(tip);
+    shortcut.then(({shortcut: location, instance}) => {
+      if (!tip.isConnected) return;
+      tip.append(element('p', shortcuts[location] || shortcuts.manual));
+      const labels = {start: 'Pin to Start', desktop: 'Pin to Dock', applications: 'Pin to favorites'};
+      if (instance && labels[location]) {
+        const actions = element('div', null, 'row');
+        const result = element('p');
+        result.setAttribute('role', 'status');
+        const messages = {
+          desktop: 'RefLint is on your desktop. Double-click it to open the workspace.',
+          pinned: 'RefLint is pinned.',
+          requested: 'Pin requested. If your system asks, confirm the pin.',
+          explorer: 'In the folder that opened, right-click RefLint and choose Pin to Start. You may need Show more options. If unavailable, choose Add to desktop here.',
+          finder: 'In Finder, drag the selected RefLint.command to the Dock beside the Trash, past the divider.',
+          'linux-help': 'Open your applications menu, right-click RefLint and choose Add to Favorites or Pin to Panel.',
+          conflict: 'An existing shortcut was left unchanged. Check which RefLint folder it opens.',
+          unavailable: 'Your desktop could not complete that action. You can still use the launcher above.'
+        };
+        function option(label, action) {
+          const button = control(label, async () => {
+            actions.inert = true;
+            result.textContent = 'Checking the shortcut…';
+            try {
+              const response = await fetch('/quick-launch', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
+                headers: {'Content-Type': 'application/json', 'X-RefLint-Instance': instance},
+                body: JSON.stringify({action})
+              });
+              if (!response.ok) throw new Error();
+              const {result: outcome} = await response.json();
+              result.textContent = messages[outcome] || messages.unavailable;
+              if (outcome === 'pinned' || outcome === 'desktop') {
+                button.textContent = outcome === 'pinned' ? 'Pinned' : 'Added to desktop';
+                button.disabled = true;
+              }
+            } catch {
+              result.textContent = 'Could not reach the local launcher. Restart RefLint and try again.';
+            } finally {
+              actions.inert = false;
+              result.scrollIntoView({block: 'nearest'});
+            }
+          });
+          actions.append(button);
+        }
+        option(labels[location], 'pin');
+        if (location === 'start') option('Add to desktop', 'desktop');
+        tip.append(actions, result);
+      }
+      tip.append(element('small', 'Keep the RefLint folder in place. Leave the terminal open while reviewing.'));
+    });
   }
 
   const names = {local: 'RefLint Local', crf: 'GROBID CRF', deep: 'GROBID deep learning', both: 'Both GROBID engines'};
@@ -202,6 +270,7 @@
         ' ', element('ins', '2024.'), ' Road safety in cities…');
       stage.append(preview);
       platformSelector();
+      launchTip();
       stage.append(element('p', 'Change the detected system if needed. Local sign-in is required for encrypted review saves. You won’t need email or a RefLint cloud account. Word and the browser keep separate local accounts.', 'hint'));
       next.textContent = 'Get started';
     } else if (page === 'method') {
@@ -329,6 +398,7 @@
         if (active !== 'local' && isBrowser) instruction('Select ' + names[active] + ' in Word’s Scan settings too.');
       }
       if (wordLater && mode !== 'web') instruction('Return to Guided setup to finish the Word connection when you’re ready.');
+      if (!short) launchTip();
       instruction('Review decisions save here automatically. Keep your original. After a restart, sign in locally, scan the same original with the same settings and choose Resume saved review.');
       instruction('Online checks are optional. A DOI is the identifier for a publication. If you enable verification, RefLint sends those identifiers to Crossref to compare publication details. Title search also sends titles.');
       if (engine.value !== active && online.checked) instruction('Changing parsers will switch off online verification. Enable it again in Scan settings if needed.');

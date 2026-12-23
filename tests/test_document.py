@@ -182,6 +182,28 @@ class LocalWebTests(TestCase):
         self.assertEqual(response.status, 400)
         self.assertIn('Italics', json.load(response)['error'])
 
+    def test_shortcuts_require_same_origin_active_launcher_and_fixed_action(self):
+        from unittest.mock import patch
+        port = self.server.server_port
+        headers = {'Content-Type': 'application/json', 'Origin': f'http://127.0.0.1:{port}',
+                   'X-RefLint-Instance': 'trial'}
+        def submit(body, values=headers):
+            self.client.request('POST', '/quick-launch', json.dumps(body), values)
+            response = self.client.getresponse()
+            response.read()
+            return response.status
+        with patch('reflint.quick_launch.pin_shortcut', return_value='requested') as pin:
+            self.assertEqual(submit({'action': 'pin'}), 403)
+            self.server.instance = 'trial'
+            for bad in [{'Origin': 'https://example.org'}, {'X-RefLint-Instance': 'other'},
+                        {'Sec-Fetch-Site': 'cross-site'}]:
+                self.assertEqual(submit({'action': 'pin'}, {**headers, **bad}), 403)
+            self.assertEqual(submit({'action': 'pin', 'path': 'other'}), 400)
+            self.assertEqual(submit({'action': 'other'}), 400)
+            pin.assert_not_called()
+            self.assertEqual(submit({'action': 'pin'}), 200)
+            pin.assert_called_once_with('pin')
+
     def test_setup_checks_only_known_engines(self):
         from unittest.mock import patch
         with patch('reflint.parsing.grobid.HTTPConnection') as connect:
