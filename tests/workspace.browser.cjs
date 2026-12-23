@@ -3,12 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
-const url = 'http://127.0.0.1:' + Number(process.env.REFLINT_TEST_PORT || 8767);
+const url = 'http://localhost:' + Number(process.env.REFLINT_TEST_PORT || 8767);
 
 async function open(t, width, firstRun = false) {
   const browser = await chromium.launch({channel: 'chrome', headless: true});
   t.after(() => browser.close());
-  const page = await browser.newPage({viewport: {width, height: 800}});
+  const context = await browser.newContext({viewport: {width, height: 800}});
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -20,12 +21,158 @@ async function open(t, width, firstRun = false) {
   return page;
 }
 
+const testPassword = 'synthetic-only-test-phrase';
+
+async function createLocal(page, name = 'Reviewer') {
+  await page.fill('#local-name', name);
+  await page.fill('#local-password', testPassword);
+  await page.fill('#repeat-password', testPassword);
+  await page.click('#local-account .primary');
+  const code = await page.innerText('#recovery-code');
+  await page.check('#stored-code');
+  await page.click('#local-account .primary');
+  return code;
+}
+
+async function signIn(page, password = testPassword) {
+  await page.fill('#local-password', password);
+  await page.click('#local-account .primary');
+  await page.waitForSelector('#local-account', {state: 'hidden'});
+}
+
 async function check(page) {
   assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
   const violations = await page.evaluate(async () => (await axe.run()).violations.map(v =>
     [v.id, v.nodes.slice(0, 2).map(n => [n.target, n.failureSummary])]));
   assert.deepEqual(violations, []);
+}
+
+test('local sign-in recovers encrypted saves after tab loss and a password reset', async t => {
+  const page = await open(t, 1000);
+  const posted = [];
+  page.context().on('request', req => { if (req.postData()) posted.push(req.postData()); });
+  await page.goto(url);
+  const code = await createLocal(page);
+  await page.click('#example');
+  await page.click('#scan');
+  await page.click('#select-minor');
+  await page.getByText('Mark reviewed').click();
+  await page.locator('.checkpoint').getByText(/Saved locally/).waitFor();
+  await page.click('#quick-save');
+  await page.locator('.checkpoint').getByText(/Saved locally/).waitFor();
+  const stored = await page.evaluate(async () => {
+    const db = await new Promise(resolve => {
+      const req = indexedDB.open('reflint-local-v1');
+      req.onsuccess = () => resolve(req.result);
+    });
+    return Promise.all(['accounts', 'reviews'].map(table => new Promise(resolve => {
+      const req = db.transaction(table).objectStore(table).getAll();
+      req.onsuccess = () => resolve(req.result);
+    })));
+  });
+  assert.equal(stored[1].length, 1);
+  assert.deepEqual(Object.keys(stored[1][0]).sort(), ['ciphertext', 'iv', 'revision']);
+  assert.ok(stored[1][0].revision >= 3);
+  const tab = await page.context().newPage();
+  tab.setDefaultTimeout(6000);
+  await page.close();
+  await tab.goto(url);
+  await tab.fill('#local-password', 'wrong');
+  await tab.click('#local-account .primary');
+  await tab.getByText(/Could not unlock/).waitFor();
+  await tab.getByText('Forgot password?').click();
+  await tab.fill('#local-code', code);
+  await tab.click('#local-account .primary');
+  const changed = 'second synthetic passphrase';
+  await tab.fill('#local-password', changed);
+  await tab.fill('#repeat-password', changed);
+  await tab.click('#local-account .primary');
+  assert.notEqual(await tab.innerText('#recovery-code'), code);
+  await tab.check('#stored-code');
+  await tab.click('#local-account .primary');
+  await tab.click('#account-menu');
+  tab.once('dialog', d => d.accept());
+  await tab.getByText('Sign out of this tab').click();
+  await signIn(tab, changed);
+  await tab.getByText(/Last saved .*1 of 5 reviewed/).waitFor();
+  await tab.click('#example');
+  await tab.click('#scan');
+  await tab.click('#resume-local');
+  assert.equal(await tab.innerText('#reviewed-count'), '1 of 5 reviewed');
+  assert.match(await tab.innerText('#selected'), /^0 changes/);
+  await tab.click('#table-view');
+  assert.match(await tab.innerText('#picked'), /2 edits/);
+  await tab.locator('.checkpoint').getByText(/Saved locally/).waitFor();
+  await tab.reload();
+  await tab.getByText('Create another local account').click();
+  await createLocal(tab, 'Second editor');
+  await tab.click('#example');
+  await tab.click('#scan');
+  await tab.getByText('Autosave on').waitFor();
+  assert.ok(await tab.isHidden('#resume-local'));
+  for (const secret of [changed, code, testPassword]) {
+    assert.ok(!JSON.stringify([stored, posted]).includes(secret));
+  }
+});
+
+test('completed autosaves survive renderer loss and a stale tab cannot overwrite them', async t => {
+  const page = await open(t, 1100);
+  const context = page.context();
+  await page.goto(url);
+  await createLocal(page);
+  const stale = await context.newPage();
+  stale.setDefaultTimeout(6000);
+  await stale.goto(url);
+  await signIn(stale);
+  for (const tab of [page, stale]) {
+    await tab.click('#example');
+    await tab.click('#scan');
+    await tab.getByText('Autosave on').waitFor();
+  }
+  await page.getByText('Mark reviewed').click();
+  await page.locator('.checkpoint').getByText(/Saved locally/).waitFor();
+  const client = await context.newCDPSession(page);
+  const crashed = page.waitForEvent('crash');
+  client.send('Page.crash').catch(() => {});
+  await crashed;
+  await stale.click('#select-minor');
+  await stale.locator('.checkpoint').getByText(/Changed in another window/).waitFor();
+  const restored = await context.newPage();
+  restored.setDefaultTimeout(6000);
+  await restored.goto(url);
+  await signIn(restored);
+  await restored.click('#example');
+  await restored.click('#scan');
+  await restored.click('#resume-local');
+  assert.equal(await restored.innerText('#reviewed-count'), '1 of 5 reviewed');
+  await restored.click('#table-view');
+  assert.match(await restored.innerText('#picked'), /0 edits/);
+});
+
+for (const [platform, label] of [['macOS', 'Touch ID'], ['Windows', 'Windows Hello'], ['Linux', 'screen lock']]) {
+  test(label + ' quick sign-in and recovery with a virtual platform authenticator', async t => {
+    const page = await open(t, 900);
+    const client = await page.context().newCDPSession(page);
+    await client.send('WebAuthn.enable');
+    await client.send('WebAuthn.addVirtualAuthenticator', {options: {
+      protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasPrf: true,
+      hasResidentKey: true, hasUserVerification: true, isUserVerified: true
+    }});
+    await page.addInitScript(platform => Object.defineProperty(navigator, 'userAgentData', {value: {platform}}), platform);
+    await page.goto(url);
+    await createLocal(page);
+    await page.click('#account-menu');
+    await page.getByText('Set up ' + label).click();
+    await page.getByText('Quick sign-in and password recovery enabled.').waitFor();
+    await page.reload();
+    await page.getByText('Sign in with ' + label).click();
+    await page.click('#example');
+    await page.reload();
+    await page.getByText('Forgot password?').click();
+    await page.getByText('Recover with ' + label).click();
+    await page.getByText('Choose a new local password').waitFor();
+  });
 }
 
 test('first launch guides the real scan, batch approval, download and rescan', async t => {
@@ -37,7 +184,12 @@ test('first launch guides the real scan, batch approval, download and rescan', a
   const next = wizard.locator('.primary');
   assert.match(await wizard.innerText(), /Welcome to RefLint/);
   await check(page);
+  await page.keyboard.press('Escape');
   await next.click();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#local-name');
+  await check(page);
+  await createLocal(page);
   await wizard.locator('[value=web]').check();
   await next.click();
   await check(page);
@@ -66,6 +218,7 @@ test('first launch guides the real scan, batch approval, download and rescan', a
     assert.equal(body.texts.length, 5);
   }
   await page.reload();
+  await signIn(page);
   assert.equal(await page.isVisible('#welcome'), false);
   await page.click('#open-setup');
   await page.keyboard.press('Escape');
@@ -86,6 +239,7 @@ test('guided setup checks both services and lets the user choose which to scan w
   const next = wizard.locator('.primary');
   await wizard.locator('select').selectOption('Linux');
   await next.click();
+  await createLocal(page);
   assert.ok(await wizard.locator('[value=word]').isDisabled());
   assert.ok(await wizard.locator('[value=web]').isChecked());
   assert.match(await wizard.locator('label:has(:checked)').innerText(), /Recommended/);
@@ -118,6 +272,7 @@ test('Word setup offers platform-specific steps and can be postponed safely', as
   for (const platform of ['macOS', 'Windows']) {
     await wizard.locator('select').selectOption(platform);
     await next.click();
+    if (platform === 'macOS') await createLocal(page);
     assert.equal(await wizard.locator('input:checked').inputValue(), platform === 'Windows' ? 'both' : 'web');
     assert.match(await wizard.locator('label:has(:checked)').innerText(), /Recommended/);
     await wizard.locator(platform === 'macOS' ? '[value=both]' : '[value=word]').check();
@@ -139,6 +294,7 @@ test('Word setup offers platform-specific steps and can be postponed safely', as
 test('tour supports keyboard navigation, preserves input and never scans automatically', async t => {
   const page = await open(t, 320);
   await page.goto(url);
+  await createLocal(page);
   await page.locator('#start-tour').press('Enter');
   await check(page);
   await page.keyboard.press('Escape');
@@ -147,6 +303,7 @@ test('tour supports keyboard navigation, preserves input and never scans automat
   await page.fill('#text', 'Keep this draft.');
   await page.check('#online');
   const [practice] = await Promise.all([page.context().waitForEvent('page'), page.click('#start-tour')]);
+  await signIn(practice);
   await practice.waitForSelector('#example.tutorial-target', {timeout: 5000});
   assert.equal(await practice.inputValue('#text'), '');
   assert.equal(await practice.isChecked('#online'), false);
@@ -157,6 +314,7 @@ test('tour supports keyboard navigation, preserves input and never scans automat
 test('keyboard review, safe selection, filtering and download', async t => {
   const page = await open(t, 1280);
   await page.goto(url);
+  await createLocal(page);
   await check(page);
   await page.click('#help');
   assert.match(await page.innerText('#guide'), /Editorial.*Verify only/);
@@ -203,6 +361,7 @@ test('Word upload, per-reference approval, rescan and original are independent',
     'sys.stdout.buffer.write(buf.getvalue())'
   ].join('\n')]);
   await page.goto(url);
+  await createLocal(page);
   await page.setInputFiles('#files', {name: 'Synthetic.docx', mimeType: 'application/octet-stream', buffer});
   await page.click('#scan');
   await page.getByRole('button', {name: 'Select all proposed edits for this reference'}).click();
@@ -273,6 +432,7 @@ test('Word pane uses the same checks and targets one verified run', async t => {
       run: callback => callback({document: {body: {paragraphs}}, sync: async () => {}})};
   });
   await page.goto(url + '/taskpane.html');
+  await createLocal(page);
   await page.click('#start-tour');
   const tourNext = page.locator('#walkthrough .primary');
   await tourNext.click();
@@ -289,6 +449,8 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   assert.equal(await page.locator('#results li').count(), 1);
   assert.ok(await page.locator('#open-session').evaluate(el => el.offsetHeight < 32 && el.scrollWidth <= el.clientWidth));
   assert.ok(await page.locator('.operation button').first().evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  await page.click('#quick-save');
+  await page.locator('.checkpoint').getByText(/Saved locally/).waitFor();
   await page.click('.entry-nav .more-actions');
   await page.getByRole('menuitem', {name: 'Locate next edit'}).click();
   assert.equal(await page.innerText('.citation mark'), '2024,');
@@ -322,6 +484,7 @@ test('Word pane uses the same checks and targets one verified run', async t => {
 test('failed services and cancellation preserve the input for retry', async t => {
   const page = await open(t, 375);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#example');
   const original = await page.inputValue('#text');
   await page.route('**/extract', route => route.fulfill({status: 503, contentType: 'text/html', body: 'Service error'}), {times: 1});
@@ -365,6 +528,7 @@ test('large Word scan keeps paragraph locations across requests and blank lines'
     if (req.postData().includes('Private body')) sentBody = true;
   });
   await page.goto(url + '/taskpane.html');
+  await createLocal(page);
   await page.click('#scan');
   await page.waitForSelector('#current', {timeout: 60000});
   assert.ok(sizes.length > 1 && Math.max(...sizes) < 2000000);
@@ -381,6 +545,7 @@ test('large Word scan keeps paragraph locations across requests and blank lines'
 test('batch approvals isolate filtered picks, support undo and advance through references', async t => {
   const page = await open(t, 1280);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#paste-tab');
   await page.fill('#text', Array.from({length: 28}, (_, i) =>
     'A. Rao. 2024, Road safety in town ' + (i + 1) + ', IEEE Access, 15, 12–23.').join('\n'));
@@ -446,6 +611,7 @@ test('Word checks every selected target before writing and rescans once per batc
   let scans = 0;
   page.on('request', r => { if (r.url().endsWith('/scan')) scans++; });
   await page.goto(url + '/taskpane.html');
+  await createLocal(page);
   await page.click('#scan');
   await page.click('#table-view');
   await check(page);
@@ -474,6 +640,7 @@ test('Word checks every selected target before writing and rescans once per batc
 test('context actions stay on screen, restore focus and respect motion preferences', async t => {
   const page = await open(t, 1140);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#example');
   await page.locator('#scan').hover({position: {x: 15, y: 15}});
   const label = page.locator('#scan .magnetic-label');
@@ -512,6 +679,7 @@ test('context actions stay on screen, restore focus and respect motion preferenc
 test('repeat warnings cross extraction batches and keep both entries and manual checks', async t => {
   const page = await open(t, 1160);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#paste-tab');
   const refs = Array.from({length: 29}, (_, i) =>
     'A. Rao. 2024, Road safety in town ' + (i + 1) + ', IEEE Access, 15, 12–23.');
@@ -547,6 +715,7 @@ test('DOI comparison keeps editor notes separate from corrections', async t => {
     await route.fulfill({response: res, json: body});
   });
   await page.goto(url);
+  await createLocal(page);
   await page.click('#example');
   await page.click('#scan');
   await page.click('.candidate-panel summary');
@@ -579,6 +748,7 @@ test('Word matches body citations locally and compares similar titles', async t 
   const leaks = [];
   page.on('request', req => { if (req.postData()?.includes('Private body')) leaks.push(req.url()); });
   await page.goto(url + '/taskpane.html');
+  await createLocal(page);
   await page.click('#settings summary');
   await page.check('#check-body');
   await page.click('#scan');
@@ -599,6 +769,7 @@ test('Word matches body citations locally and compares similar titles', async t 
 test('library import supports a fresh review without altering an open document', async t => {
   const page = await open(t, 375);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#library summary');
   await page.setInputFiles('#library-file', {name: 'refs.bib', mimeType: 'text/plain',
     buffer: Buffer.from('@article{r, author={Rao, A}, year={2024}, title={Road safety in cities}, journal={Traffic}, pages={1--9}}')});
@@ -613,6 +784,7 @@ test('library import supports a fresh review without altering an open document',
 test('review history and resume use fresh operations and reject a different source', async t => {
   const page = await open(t, 1150);
   await page.goto(url);
+  await createLocal(page);
   await page.click('#example');
   await page.click('#scan');
   await page.click('#select-minor');
@@ -622,6 +794,7 @@ test('review history and resume use fresh operations and reject a different sour
   assert.match(await page.innerText('#selected'), /^2 changes/);
   await page.getByText('Mark reviewed').click();
   await page.click('#open-session');
+  await page.fill('#file-password', 'portable-test-only');
   const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save-session')]);
   const chunks = [];
   for await (const chunk of await file.createReadStream()) chunks.push(chunk);
@@ -629,13 +802,19 @@ test('review history and resume use fresh operations and reject a different sour
   assert.doesNotMatch(buffer.toString(), /Road safety|receipt|source_id/);
   await check(page);
   await page.reload();
+  await signIn(page);
   await page.click('#example');
   await page.click('#scan');
   await page.click('#open-session');
   const load = input => page.setInputFiles('#load-session', {name: 'session.json', mimeType: 'application/json', buffer: input});
-  await load(Buffer.from(JSON.stringify({...JSON.parse(buffer), source: 'other'})));
+  await load(buffer);
+  await page.getByText(/Wrong file password/).waitFor();
+  await page.fill('#file-password', 'portable-test-only');
+  const legacy = await page.evaluate(async box => ({format: 'reflint-review-1',
+    ...await localVault.unlock('portable-test-only', box.format, box)}), JSON.parse(buffer));
+  await load(Buffer.from(JSON.stringify({...legacy, source: 'other'})));
   await page.getByText(/Different source/).waitFor();
-  const bad = JSON.parse(buffer);
+  const bad = legacy;
   bad.state.rows[0].selected = [9000];
   await load(Buffer.from(JSON.stringify(bad)));
   await page.getByText(/Invalid review decisions/).waitFor();
@@ -653,6 +832,7 @@ test('review history and resume use fresh operations and reject a different sour
 test('Word locks field results and bookmarks while leaving unrelated edits available', async t => {
   const page = await open(t, 340);
   await page.goto(url + '/taskpane.html');
+  await createLocal(page);
   const result = await page.evaluate(() => {
     const xml = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
       '<w:body><w:p><w:r><w:t>2024, Road, </w:t></w:r><w:bookmarkStart w:id="2"/>' +

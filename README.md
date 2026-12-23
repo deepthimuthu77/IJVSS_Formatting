@@ -54,6 +54,12 @@ with the same Python command.
 **Welcome to RefLint** opens in the browser. Check the operating system shown
 on the first screen. Change it if needed, then choose **Get started**.
 
+**Local sign-in is required in the browser and Word sidebar.** Choose a
+name and a unique password of at least 12 characters. Write down the recovery
+code and keep it somewhere safe. Confirm you saved it, then continue. No email
+or RefLint cloud account is involved. Browser and Word use separate local
+profiles. Set up each workspace the first time you open it.
+
 | Platform | Recommended workspace | Recommended parsers |
 | --- | --- | --- |
 | Windows | Browser and Microsoft Word | GROBID CRF and deep learning |
@@ -80,6 +86,34 @@ The browser remembers setup completion and your chosen parser for this site.
 Use **Guided setup** to change those choices or **Start tutorial** to replay
 the walkthrough. If you already have a draft or online verification enabled,
 the browser opens the tutorial in a separate tab.
+
+### Local sign-in and recovery
+
+Use the **same profile and address** next time, including the port number.
+In the browser the usual address is [localhost:8767](http://localhost:8767/).
+If that port is busy, the launcher tries the next available port. Every port
+has its own storage. A new sign-up screen can mean you opened a different
+address. Close the extra server and reopen the original address.
+
+- **Quick sign-in** is available when the host supports a platform passkey
+  with the [WebAuthn PRF extension](https://github.com/w3c/webauthn/blob/main/explainers/prf-extension.md).
+  Choose **Set up** on the recovery screen or under **Local account**. Approve
+  the system prompts. Wait for the confirmation before relying on it.
+  On a supported Mac, choose **Sign in with Touch ID** next time and touch
+  the sensor. No RefLint password is needed. On Windows look for **Windows
+  Hello**. On Linux look for **screen lock**. The system chooses how to verify
+  you. Support varies by browser, device and Word host. Your passkey provider
+  may sync the passkey. RefLint keeps review saves in this profile.
+- **Forgot password?** Choose your local name. Use the previously enrolled
+  device or your recovery code. Set a new password and keep the replacement
+  code. Without either recovery method, a forgotten password cannot be reset.
+- **Sign out** through **Local account** when leaving a shared computer.
+  Sign out of every open tab. Avoid private browsing. Removing site data,
+  losing the profile or clearing Word's add-in storage can erase local saves.
+  A recovery code cannot recreate erased data. Keep an encrypted file backup.
+
+Local sign-in protects the saved reviews in the graphical workspaces. CLI
+checks and the local processing service run separately without an account.
 
 ## Manual installation
 
@@ -169,8 +203,9 @@ package. For a terminal-only session, stop after the demo and use the
 
 ### Open the workspace
 
-Open [the workspace](http://127.0.0.1:8767/) and keep the terminal running.
-If the port is busy, run `python -m reflint web --port 0` and open the address it prints.
+Open [the workspace](http://localhost:8767/) and keep the terminal running.
+Use the exact address printed at startup. For a fixed alternate port, use
+`python -m reflint web --port 8768` each time.
 Stop the server with Ctrl+C.
 
 In a new terminal, return to the repository root and repeat the activation
@@ -233,9 +268,18 @@ progress. It neither accepts edits nor resolves factual questions.
 - In the browser, choose **Download Word copy** to save a DOCX. RefLint validates the
   selected changes and rescans the copy. **Export report** saves a separate JSON
   record of the findings and decisions.
-- Use **Session > Save review file** before closing the workspace. To resume, scan
-  the same original with the same settings, load the review file in **Session**,
-  then reconfirm restored picks in **Table**. Reimport any evidence library separately.
+- Review decisions save automatically. Choose **Quick Save** and wait for
+  **Saved locally** before leaving. After a power loss, sign in and check the
+  last save time. Scan the same original with the same settings. Reimport any
+  evidence library separately. Choose **Resume saved review** and reconfirm
+  restored picks in **Table**. A new scan pauses autosave if a save exists.
+  Changed proposals or evidence block restoration. In Word, save document
+  edits in Word too. A write in progress during a crash can be lost.
+- For a portable backup, open **Session**, choose a separate file password
+  of at least 12 characters and choose **Save review file**. Store that
+  password separately. To load this file or the encrypted recovery text,
+  enter its password first. Device recovery applies only to local accounts.
+  Older unencrypted review files can still be imported.
 
 > [!NOTE]
 > Check split entries, footnotes, tables and unusual section headings manually.
@@ -368,7 +412,9 @@ you apply or clear RefLint's tracked markup.
 | Default local scan | The parser runs on your computer. The browser connects to a loopback server. Word loads Office.js from Microsoft. |
 | Local GROBID | Reference text goes to the selected local container. |
 | Crossref lookup | Printed DOI queries go to Crossref. Title search additionally sends eligible extracted titles. Word's **Find and verify DOIs** starts a separate online lookup. |
-| Reports and sessions | JSON reports include reference text. Saved reviews can contain decisions, DOI preferences and notes. Keep both private. |
+| Reports and copies | JSON reports contain reference text. Downloaded reports and edited documents are outside local account encryption. |
+| Local accounts | Local names are visible on the sign-in screen. IndexedDB stores encrypted review progress, including notes, DOI choices and review position. RefLint keeps the manuscript out of these saves. |
+| Encryption | Web Crypto uses AES-GCM with random 96-bit IVs. PBKDF2-SHA-256 with 600,000 iterations and random salts protects the local review key and portable files. See [password derivation guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) and [AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams). |
 | Setup preferences | The browser stores a completion flag and the parser selected during setup. The tutorial uses the same scan and export controls as a normal review. |
 
 Online queries and responses are cached in `data/crossref_cache.sqlite3`.
@@ -380,7 +426,7 @@ records after 24 hours. Offline checks can use cached DOI titles.
 | Symptom | What to check |
 | --- | --- |
 | `No module named reflint` | Run from the repository root with the virtual environment active and `PYTHONPATH` set to `src`. |
-| The browser shows an older version | Stop the previous server or use `python -m reflint web --port 0`. Open the newly printed URL. |
+| The browser shows an older version | Stop the previous server and restart on the same address to retain access to your local account. |
 | Classifier version warning | Start with `python -m reflint web --no-ml`. The optional reference-type classifier is independent of GROBID. Load only trusted model files. |
 | GROBID unavailable | Run `docker compose ps` and check the service URL, or choose **RefLint · Local** and rescan. |
 | The source changed after scanning | Rescan the current file before approving or exporting edits. |

@@ -26,6 +26,7 @@ function historyForScan() {
 
 function remember() {
   if (!lastScan) return;
+  checkpoints.changed();
   const history = historyForScan();
   history.past.push(snapshot());
   if (history.past.length > 50) history.past.shift();
@@ -61,6 +62,7 @@ function restoreReview(state, external = false) {
   renderSummary();
   render();
   if (!inTable()) focusReference(visible[activeReference - 1]);
+  checkpoints.changed();
 }
 
 function rewind(from, to) {
@@ -77,10 +79,12 @@ byId('redo-review').onclick = () => rewind('future', 'past');
 byId('open-session').onclick = () => {
   sessionStatus.textContent = '';
   byId('session-code').value = '';
+  byId('file-password').value = '';
   historyButtons();
   sessionDialog.showModal();
 };
 byId('close-session').onclick = () => sessionDialog.close();
+sessionDialog.onclose = () => { byId('file-password').value = ''; };
 
 async function fingerprint(data) {
   const bytes = data instanceof ArrayBuffer ? data : new TextEncoder().encode(JSON.stringify(data));
@@ -151,7 +155,12 @@ async function sessionAction(action) {
 }
 
 byId('save-session').onclick = () => sessionAction(async (scan, source, plan) => {
-  const json = JSON.stringify({format: 'reflint-review-1', source, plan, state: snapshot()});
+  const password = byId('file-password').value;
+  if (password.trim().length < 12) throw new Error('Choose a file password with at least 12 characters.');
+  const box = await localVault.protect(password, 'reflint-review-2', {source, plan, state: snapshot()});
+  if (!sessionDialog.open || scan !== lastScan) return;
+  const json = JSON.stringify({format: 'reflint-review-2', ...box});
+  if (json.length > 8000000) throw new Error('Review exceeds the 8 MB portable file limit. Use Quick Save instead.');
   byId('session-code').value = json;
   const file = new Blob([json], {type: 'application/json'});
   const url = URL.createObjectURL(file);
@@ -167,8 +176,13 @@ function resumeSession(read) {
   return sessionAction(async (scan, source, plan) => {
     const json = await read();
     if (!sessionDialog.open || scan !== lastScan) return;
-    const file = JSON.parse(json);
-    if (file?.format !== 'reflint-review-1' || file.source !== source) {
+    let file = JSON.parse(json);
+    if (file?.format === 'reflint-review-2') {
+      try { file = await localVault.unlock(byId('file-password').value, file.format, file); }
+      catch { throw new Error('Wrong file password or damaged review file.'); }
+      if (!sessionDialog.open || scan !== lastScan) return;
+    } else if (file?.format !== 'reflint-review-1') throw new Error('Choose a valid RefLint review file.');
+    if (file.source !== source) {
       throw new Error('Different source. Scan the original file or text with the same citation settings.');
     }
     if (file.plan !== plan) throw new Error('Proposals or evidence changed. Review the fresh scan instead.');

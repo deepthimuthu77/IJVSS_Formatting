@@ -70,8 +70,8 @@ class CliTests(unittest.TestCase):
             addin_api.main(['--web', '--port', str(live.server_port), '--no-ml'],
                            launch=True, fallback_port=True)
             address, = launch.call_args.args
-            self.assertRegex(address, r'^http://127\.0\.0\.1:[1-9]\d*$')
-            self.assertNotEqual(address, f'http://127.0.0.1:{live.server_port}')
+            self.assertRegex(address, r'^http://localhost:[1-9]\d*$')
+            self.assertNotEqual(address, f'http://localhost:{live.server_port}')
 
     def test_cannot_share_a_listening_port(self):
         with WorkspaceServer(('127.0.0.1', 0), Handler) as live:

@@ -75,6 +75,7 @@ function resetView() {
 }
 
 function renderSummary() {
+  if (typeof checkpoints !== 'undefined') checkpoints.open();
   byId('review-tools').hidden = !lastScan;
   document.body.classList.toggle('reviewing', Boolean(lastScan));
   summary.replaceChildren();
@@ -115,6 +116,7 @@ function openReference(index) {
   browseList(false);
   render();
   focusReference(visible[index]);
+  if (typeof checkpoints !== 'undefined') checkpoints.changed();
 }
 
 function render() {
@@ -396,7 +398,12 @@ function publicationEvidence(verify, ref) {
   note.setAttribute('aria-label', 'Reason for DOI preference');
   let editing = false;
   note.onblur = () => { editing = false; };
-  note.oninput = () => { if (!editing) remember(); editing = true; ref.rationale = note.value; };
+  note.oninput = () => {
+    if (!editing) remember();
+    editing = true;
+    ref.rationale = note.value;
+    checkpoints.changed();
+  };
   panel.append(group, choice('', 'Leave unresolved'), note);
   verify.append(panel);
 }

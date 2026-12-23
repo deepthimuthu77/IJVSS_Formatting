@@ -43,6 +43,7 @@
   ];
 
   function close(apply) {
+    if (!localAccount.unlocked) return;
     revision++;
     if (apply && active !== engine.value) {
       engine.value = active;
@@ -68,6 +69,7 @@
     active = parser === 'both' ? 'crf' : parser;
     wordLater = false;
     skip.textContent = short ? 'Cancel' : 'Skip setup';
+    skip.hidden = !localAccount.unlocked;
     modal.showModal();
     show(short ? 'parser' : 'welcome');
   }
@@ -85,6 +87,16 @@
     const label = element('div', null, 'setup-kicker');
     stage.replaceChildren(label, title);
     const next = control('Continue', () => {
+      if (id === 'welcome' && !localAccount.unlocked) {
+        next.disabled = true;
+        modal.close();
+        localAccount.start(os, () => {
+          skip.hidden = false;
+          modal.showModal();
+          show(steps()[1]);
+        });
+        return;
+      }
       if (id === 'finish') {
         close(true);
         if (!short) byId('start-tour').click();
@@ -190,7 +202,7 @@
         ' ', element('ins', '2024.'), ' Road safety in cities…');
       stage.append(preview);
       platformSelector();
-      stage.append(element('p', 'We detected this system automatically. Change it if needed. For the quickest offline start, choose RefLint Local. No account required.', 'hint'));
+      stage.append(element('p', 'Change the detected system if needed. Local sign-in is required for encrypted review saves. You won’t need email or a RefLint cloud account. Word and the browser keep separate local accounts.', 'hint'));
       next.textContent = 'Get started';
     } else if (page === 'method') {
       heading('Workspace', 'Where do you want to review?',
@@ -317,6 +329,7 @@
         if (active !== 'local' && isBrowser) instruction('Select ' + names[active] + ' in Word’s Scan settings too.');
       }
       if (wordLater && mode !== 'web') instruction('Return to Guided setup to finish the Word connection when you’re ready.');
+      instruction('Review decisions save here automatically. Keep your original. After a restart, sign in locally, scan the same original with the same settings and choose Resume saved review.');
       instruction('Online checks are optional. A DOI is the identifier for a publication. If you enable verification, RefLint sends those identifiers to Crossref to compare publication details. Title search also sends titles.');
       if (engine.value !== active && online.checked) instruction('Changing parsers will switch off online verification. Enable it again in Scan settings if needed.');
       if (short) next.textContent = isBrowser ? 'Open workspace' : 'Return to Word';
@@ -331,6 +344,9 @@
     title.focus({preventScroll: true});
   }
 
+  modal.addEventListener('keydown', event => {
+    if (!localAccount.unlocked && event.key === 'Escape') event.preventDefault();
+  });
   modal.addEventListener('cancel', event => {
     event.preventDefault();
     close(false);
@@ -347,8 +363,12 @@
       engine.dispatchEvent(new Event('change', {bubbles: true}));
     }
   } catch { /* Optional preferences. */ }
-  if (isBrowser && location.hash === '#tutorial') {
-    history.replaceState(null, '', location.pathname);
-    byId('start-tour').click();
-  } else if (!seen) begin(false);
+  const tutorial = isBrowser && location.hash === '#tutorial';
+  if (!seen && !tutorial) begin(false);
+  else localAccount.start(detect(), () => {
+    if (tutorial) {
+      history.replaceState(null, '', location.pathname);
+      byId('start-tour').click();
+    } else button.focus();
+  });
 })();

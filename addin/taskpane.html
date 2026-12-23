@@ -19,11 +19,15 @@
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/word/taskpane.js"></script>
 <script defer src="/shared/onboarding.js"></script>
+<script defer src="/shared/vault.js"></script>
+<script defer src="/shared/account.js"></script>
+<script defer src="/shared/checkpoints.js"></script>
 <script defer src="/shared/setup.js"></script>
 </head>
 <body class="word">
-<main>
+<main inert>
   <div class="pane-header row"><div class="brand"><img src="/icon.svg" alt="" width="28" height="28">RefLint <span>IJVSS</span></div>
+    <button class="link" disabled id="account-menu">Local account</button>
     <span id="mode" class="badge">Offline</span></div>
   <h1>Reference review</h1>
   <p class="hint intro">Use a References heading and one citation per paragraph. Scan first, then choose which changes to apply.</p>
@@ -126,7 +130,9 @@
   <div class="row">Review decisions <button id="undo-review" title="Undo review decision" aria-label="Undo review decision" disabled>↶</button>
     <button id="redo-review" title="Redo review decision" aria-label="Redo review decision" disabled>↷</button></div>
   <p class="hint">For changes to the document, use Word Undo or Redo and then rescan.</p>
-  <p>Save progress for this document. The file contains your decisions, DOI preferences and notes. Keep it private.</p>
+  <p>Use a separate password to encrypt this portable file and its recovery text. Enter it again before loading either. Device unlock cannot recover a file password.</p>
+  <label for="file-password">File password · at least 12 characters</label>
+  <input id="file-password" type="password" maxlength="256" autocomplete="off">
   <button id="save-session" class="primary">Save review file</button>
   <p>To resume, scan the same original with the same settings. Restored edits return as picks for approval in Table.</p>
   <label for="load-session">Resume from review file</label>

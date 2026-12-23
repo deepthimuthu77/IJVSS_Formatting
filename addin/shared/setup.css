@@ -1,4 +1,29 @@
 #open-setup { margin-inline-start: 10px; }
+#local-account {
+  width: min(460px, 94vw);
+  max-width: 94vw;
+  max-height: 94dvh;
+  padding: clamp(16px, 4vw, 28px);
+  border-radius: 20px;
+  background: linear-gradient(155deg, #f2f1ff, white 32%);
+}
+#local-account h2 { font-size: 1.5rem; margin: 8px 0 12px; outline: none; }
+#local-account button { display: block; margin-top: 6px; width: 100%; }
+#local-account button.primary { margin-top: 16px; }
+#local-account .account-status { color: #973319; margin-bottom: 0; font-weight: 600; }
+#local-account .account-status:empty { display: none; }
+#local-account input:not([type=checkbox]), #file-password {
+  background: white; border: 1px solid #989eb3; width: 100%; min-height: 42px;
+  padding: 8px 12px; border-radius: 9px; margin-bottom: 9px;
+}
+#recovery-code { display: block; user-select: all; padding: 14px; background: var(--wash); border-radius: 10px; }
+.checkpoint { color: #116146; font-size: .85rem; gap: 8px; }
+.checkpoint.save-error { color: #973319; }
+.word .checkpoint button, .word #account-menu { min-height: 26px; padding: 2px; font-size: .8rem; }
+.word .checkpoint { font-size: .76rem; }
+.word .pane-header .brand span { display: none; }
+.latest-review { padding: 12px; border-radius: 10px; background: var(--wash); margin-bottom: 16px; }
+.word.reviewing .latest-review { display: none; }
 #welcome[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #welcome {
   width: min(650px, 94vw);

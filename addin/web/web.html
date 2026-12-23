@@ -16,13 +16,16 @@
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/web/web.js"></script>
 <script defer src="/shared/onboarding.js"></script>
+<script defer src="/shared/vault.js"></script>
+<script defer src="/shared/account.js"></script>
+<script defer src="/shared/checkpoints.js"></script>
 <script defer src="/shared/setup.js"></script>
 </head>
 <body id="workspace" data-mode="web">
 <header><div class="wrap row"><div class="brand"><img src="/icon.svg" alt="" width="35" height="35">RefLint <span>IJVSS</span></div>
-  <div class="row"><span class="badge" id="mode">Offline</span><button id="help">Help</button></div>
+  <div class="row"><span class="badge" id="mode">Offline</span><button class="link" disabled id="account-menu">Local account</button><button id="help">Help</button></div>
 </div></header>
-<main class="wrap">
+<main class="wrap" inert>
   <div id="setup">
     <h1>Review references</h1>
     <p class="lead">Check IJVSS formatting, verify publication details and download a corrected copy.
@@ -148,7 +151,9 @@
 </main>
 <dialog id="session-dialog" aria-labelledby="session-heading">
   <div class="row"><h2 id="session-heading">Review session</h2><button id="close-session" class="link">Close</button></div>
-  <p>Save progress for this document. Keep the review file private. It contains your decisions, DOI preferences and notes.</p>
+  <p>Use a separate password to encrypt this portable file and its recovery text. Enter it again before loading either. Device unlock cannot recover a file password.</p>
+  <label for="file-password">File password · at least 12 characters</label>
+  <input id="file-password" type="password" maxlength="256" autocomplete="off">
   <button id="save-session" class="primary">Save review file</button>
   <p>To resume, scan the same original with the same settings. Restored edits return as picks for approval in Table.</p>
   <label for="load-session">Resume from review file</label>
@@ -174,7 +179,7 @@
   <p><b>Verification</b> compares printed fields. Online checks are optional. A DOI match alone cannot confirm every field.</p>
   <p>In Table, pick edits and review the batch before approving. Open the three-dot menu for reference actions. In Focus use Alt + Left or Right to navigate.</p>
   <p>Use Tab to move, Enter to open a reference and Space to select an edit. Marking a reference reviewed tracks progress only.</p>
-  <p>Documents stay in memory on this computer. Download your reviewed copy and JSON report for each file before leaving. Closing the page clears the session.</p>
+  <p>Encrypted decisions stay in your local account. Keep the original and scan it again to resume. Download a reviewed copy and report before leaving.</p>
   <form method="dialog"><button class="primary">Close help</button></form>
 </dialog>
 </body></html>

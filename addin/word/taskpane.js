@@ -658,6 +658,7 @@ async function scanWord(resume) {
     button.textContent = 'Rescan';
     renderSummary();
     render();
+    if (resume && typeof checkpoints !== 'undefined') checkpoints.changed();
     const suggestions = data.summary.ml_suggestions || 0;
     const total = data.references.length;
     statusLine.textContent = total + (total === 1 ? ' reference scanned.' : ' references scanned.');

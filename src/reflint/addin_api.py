@@ -3,6 +3,7 @@ import argparse
 import json
 import logging
 import socket
+import sys
 import sqlite3
 import ssl
 import os
@@ -219,6 +220,9 @@ class Handler(BaseHTTPRequestHandler):
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
                   '/shared/session.js': ('shared/session.js', 'text/javascript; charset=utf-8'),
+                  '/shared/vault.js': ('shared/vault.js', 'text/javascript; charset=utf-8'),
+                  '/shared/account.js': ('shared/account.js', 'text/javascript; charset=utf-8'),
+                  '/shared/checkpoints.js': ('shared/checkpoints.js', 'text/javascript; charset=utf-8'),
                   '/shared/library.js': ('shared/library.js', 'text/javascript; charset=utf-8'),
                   '/shared/citations.js': ('shared/citations.js', 'text/javascript; charset=utf-8'),
                   '/shared/interaction.js': ('shared/interaction.js', 'text/javascript; charset=utf-8'),
@@ -386,7 +390,15 @@ def main(argv=None, *, launch=False, fallback_port=False):
         except OSError:
             if not (args.web and fallback_port and args.port):
                 raise
-            server = WorkspaceServer((args.host, 0), Handler)
+            for port in range(args.port + 1, min(65536, args.port + 11)):
+                try:
+                    server = WorkspaceServer((args.host, port), Handler)
+                    break
+                except OSError:
+                    continue
+            else:
+                raise
+            print('Default port busy. Accounts and saves are separate at each address.', file=sys.stderr)
     except OSError as exc:
         parser.error(f'Cannot start on {args.host}:{args.port}. Check for a running server '
                      f'or choose another port with --port. {exc}')
@@ -404,7 +416,8 @@ def main(argv=None, *, launch=False, fallback_port=False):
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     server.doi_titles = load_doi_titles(args.doi_cache)
     server.doi_cache = args.doi_cache
-    address = f'{scheme}://{args.host}:{server.server_port}'
+    hostname = 'localhost' if args.web else args.host
+    address = f'{scheme}://{hostname}:{server.server_port}'
     print(f'RefLint: {address}', flush=True)
     with server:
         if args.web and launch:

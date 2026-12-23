@@ -132,7 +132,7 @@ byId('reset-selection').onclick = () => bulk(false);
 
 byId('restart').onclick = () => {
   if (reports.some(data => data.references.some(ref => ref.done || ref.preference || ref.rationale || selectedOps(ref).length || available(ref).some(op => picks.has(op)))) &&
-      !confirm('Leave this review? All document selections and review progress will be cleared.')) return;
+      !confirm('Leave this review? Only completed saves are available when you rescan.')) return;
   setTable(false);
   clearFeedback();
   reports = [];
