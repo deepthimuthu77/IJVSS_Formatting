@@ -65,6 +65,35 @@ def fixture(text):
 
 
 class TemplateTests(TestCase):
+    def test_mixed_resolver_consumes_whole_prefix_once(self):
+        for prefix in ('http://doi:', 'https://DOI: ', 'http://https://doi.org/'):
+            text = TEXT + ' ' + prefix + WORK['DOI'] + '.'
+            changes = [o['change'] for o in edits(plan(text))]
+            result, flags = render(text, changes, [False] * len(text))
+            self.assertEqual(result, TEXT + ' ' + URL + '.')
+            self.assertFalse(edits(plan(result, flags=flags, links=[URL])))
+        for prefix in ('https://example.org/doi:', 'https://other.org/?id='):
+            bad = plan(TEXT + ' ' + prefix + WORK['DOI'])
+            self.assertFalse(any('url' in op['change'] for op in edits(bad)))
+            self.assertTrue(bad['glassbox']['needs_review'])
+
+    def test_title_style_does_not_undo_venue_style(self):
+        for venue in ('AIP Conf. Proc.', 'IEEE Access'):
+            text = TEXT.replace('IEEE Access', venue)
+            start = text.index(venue)
+            flags = [False] * len(text)
+            flags[start:start + len(venue)] = [True] * len(venue)
+            self.assertFalse(any(op['rule'].endswith('_ITALICS') for op in edits(plan(text, flags=flags))))
+            flags[text.index('Road')] = True
+            self.assertTrue(any(op['rule'] == 'TITLE_ITALICS' for op in edits(plan(text, flags=flags))))
+
+    def test_missing_separator_does_not_defer_venue_style(self):
+        text = TEXT.replace('IEEE Access', 'Int. J. Advanced Sci. and Tech.').replace('), ', ') ')
+        changes = [o['change'] for o in edits(plan(text))]
+        result, flags = render(text, changes, [False] * len(text))
+        self.assertTrue(flags[result.index('Advanced')])
+        self.assertFalse(edits(plan(result, flags=flags)))
+
     def test_remove_only_page_label_preserving_final_stop(self):
         raw = TEXT.replace('12(2), ', 'Vol. 12, No. 2, pp. ')[:-1]
         row = plan(raw)

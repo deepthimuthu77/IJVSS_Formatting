@@ -25,7 +25,8 @@ REVERSED = re.compile(
     re.I,
 )
 NUMBERS = re.compile(
-    VOLUME + r'\s*[,;:]\s*(?P<locator>(?P<article>art(?:icle)?\.?\s*no\.?\s*)?'
+    VOLUME + r'(?:\s*[,;:]\s*|(?<=\))\s+(?=' + RANGE + r'$))'
+    r'(?P<locator>(?P<article>art(?:icle)?\.?\s*no\.?\s*)?'
     r'(?:pp?\.\s*)?(?P<pages>' + RANGE + r'|\d{1,12}))$',
     re.I,
 )

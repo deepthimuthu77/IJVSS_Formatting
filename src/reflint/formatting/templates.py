@@ -123,6 +123,12 @@ class Plan:
         if self.flags is None or self.kind not in RULES['types']:
             return
         target = RULES['types'][self.kind]['italic_field']
+        # A partial parse can include the venue in the title on a second scan.
+        start, end = self.spans['title']
+        self.ops[:] = [
+            op for op in self.ops if op['rule'] != 'TITLE_ITALICS'
+            or (target != 'title' and start <= op['start'] < op['end'] <= end)
+        ]
         value = self.fields[target]
         lo, hi = self.spans[target]
         rule = {
@@ -327,6 +333,10 @@ class Plan:
 
     def identifier(self):
         token = find_doi(self.text)
+        if token and token.start and self.text[token.start - 1] in '/=?&#:':
+            self.remove('DOI_HTTPS')
+            self.hold('Check printed DOI boundaries')
+            return
         if token and token.identifier and self.links:
             # A printed URL and its Word destination are independent evidence.
             matches = [link for link in self.links if re.fullmatch(

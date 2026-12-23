@@ -4,7 +4,7 @@ import re
 
 INVISIBLE = '\u200b\u200c\u200d\ufeff'
 HTTPS_PREFIX = 'https://doi.org/'
-PREFIX = r'(?:https?://)?(?:dx\.)?doi\.org/|\bdoi:\s*'
+PREFIX = r'(?:https?://){0,2}(?:dx\.)?doi\.org/|(?:https?://)?\bdoi:\s*'
 TOKEN = re.compile(
     rf'(?P<prefix>{PREFIX})?(?P<doi>\b10\.\d{{4,9}}/[^\s<>]+)', re.I)
 RESOLVER = re.compile(rf'(?:{PREFIX})[^\s<>]*', re.I)
