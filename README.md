@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#onboarding-options">Onboarding</a> ·
   <a href="#command-line">CLI</a> ·
   <a href="#word-add-in">Word add-in</a> ·
   <a href="#privacy">Privacy</a> ·
@@ -66,26 +67,53 @@ profiles. Set up each workspace the first time you open it.
 | macOS | Browser, with optional Word setup | GROBID CRF and deep learning |
 | Linux and other Unix systems | Browser | GROBID CRF and deep learning where Docker is available |
 
-1. **Choose where to review.** The browser saves a separate copy. The Word
-   sidebar can edit an open document. If you choose both, you can postpone
-   Word setup and finish it later from **Guided setup**.
-2. **Choose how RefLint reads the references.** A parser finds the authors,
-   title, year and publication details. The built-in parser works immediately.
-   Both GROBID models give you a choice between a lighter parser and a larger
-   neural model. Pick one for each scan.
-3. **Connect optional services.** For GROBID, the wizard shows how to install
-   Docker, start the models and check each connection. Choose **Use Local
-   instead** if Docker is unavailable. The Word instructions explain the
-   certificate and add-in installation separately.
-4. **Choose Start tutorial.** Follow the highlighted controls in the actual
-   workspace. Load the five sample references, scan them, approve a batch,
-   compare the preview and download the sample text. You can stop at any
-   point with **End tutorial** or Escape. Nothing downloads automatically.
+### Onboarding options
+
+**For a first try without Docker or Word**, choose **Browser workspace**,
+then **RefLint Local** and **Start tutorial**. You can add other options later.
+
+These screens show the Windows recommendations. Select either image to enlarge it.
+
+| 1. Choose your workspace | 2. Choose your parser |
+| --- | --- |
+| [![Browser, Microsoft Word or both workspaces](docs/onboarding-workspaces.png)](docs/onboarding-workspaces.png) | [![Both GROBID engines, CRF, deep learning or RefLint Local](docs/onboarding-parsers.png)](docs/onboarding-parsers.png) |
+
+| Workspace | When to choose it |
+| --- | --- |
+| **Browser workspace** | Paste references or upload DOCX files. Review changes in a table and download a separate copy. |
+| **Microsoft Word** | Work through references inside an open document. The wizard walks you through the local certificate and [Word add-in](#word-add-in) on Windows or macOS. |
+| **Both workspaces** | Use the browser for batches and Word for individual edits. Choose **Set up Word later** to start in the browser immediately. |
+
+A parser identifies the authors, title, year and other fields. All four options
+use the same formatting rules. The [reference-type classifier](#optional-reference-type-classifier)
+works independently of this choice.
+
+| Parser | What you need |
+| --- | --- |
+| **Both GROBID engines** | Docker and enough memory for two services. Choose one engine per scan and switch later without reinstalling. |
+| **GROBID CRF** | Docker and less memory than the deep learning engine. |
+| **GROBID deep learning** | Docker and more memory. Try this for unusually structured references. |
+| **RefLint Local** | The built-in parser is ready immediately after installation. |
+
+If you choose GROBID, follow the Docker instructions and select **Check
+connection**. Choose **Use Local instead** if the service is unavailable.
+Online verification stays off until you enable it.
+
+**Start tutorial** walks you through a real review. In the browser, load five
+sample references, scan them, approve a batch, compare the preview and
+download the sample text. In Word, explore the sidebar without editing your
+document. Choose **Skip tutorial** to start on your own, or **End tutorial**
+or Escape to stop a walkthrough. Nothing downloads automatically.
 
 The browser remembers setup completion and your chosen parser for this site.
 Use **Guided setup** to change those choices or **Start tutorial** to replay
 the walkthrough. If you already have a draft or online verification enabled,
 the browser opens the tutorial in a separate tab.
+
+**Prefer the terminal?** Run `py -3.11 start.py guide` on Windows or
+`python3 start.py guide` on macOS, Linux or Unix. Choose **1** to try three
+examples offline, **2** to check a TXT or DOCX file offline, or **3** to
+open the browser workspace. See [Command line](#command-line) for direct commands.
 
 ### Local sign-in and recovery
 
