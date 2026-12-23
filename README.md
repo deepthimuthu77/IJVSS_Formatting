@@ -1,401 +1,306 @@
-# RefLint — IJVSS reference review
+# RefLint for IJVSS
 
-RefLint checks and formats the references section of IJVSS manuscripts. The
-project has two deliverables: a Word task pane and a local-first web interface
-for uploading `.docx` files and downloading a reviewed copy.
+RefLint checks references against the IJVSS style rules. Start with the offline
+examples, then review a manuscript in your browser or inside Word. The terminal
+can also produce a read-only report for a file.
 
-Both interfaces use the same Python validation engine. To get started
-without Word, [launch the local workspace](#local-web-interface) and choose
-**Try an example**. The local server processes uploads in memory.
+| I want to | Start here |
+| --- | --- |
+| See a correction without using my manuscript | [Install and run the demo](#install-and-run-the-demo) |
+| Review a list or download a corrected Word copy | [Browser walkthrough](#browser-walkthrough) |
+| Scan a file from a script | [Terminal walkthrough](#terminal-walkthrough) |
+| Navigate and edit inside Word | [Word on Windows](#word-on-windows) |
+| Compare extraction engines | [Optional GROBID services](#optional-grobid-services) |
+| Decide which references to check first | [Review queues](#review-queues) |
 
-See the [editor workflow and feature gaps](docs/product-review.md) for web and Word coverage, limitations and priorities.
+## Install and run the demo
 
-## What it checks
+Use Git and Python 3.11. Run the commands from the repository root. Docker,
+Word and Node.js are optional for the local demo and browser app.
 
-- Journal/article, conference, book, chapter, thesis and technical-report types.
-- Author punctuation, title separators and final full stops.
-- Direct italic formatting on identifiable journal, book and proceedings spans.
-- Volume, issue, page-range and article-number format.
-- DOI syntax, hidden characters, HTTPS normalization and metadata matches.
+If you already have this repository, skip the clone and open its folder.
 
-Crossref is used for DOI and bibliographic verification. A local SQLite cache
-reduces repeated requests. Crossref metadata is evidence for identity; IJVSS
-rules remain the source of formatting decisions.
+~~~sh
+git clone https://github.com/deepthimuthu77/RefLint--IJVSS_Formatting.git
+cd RefLint--IJVSS_Formatting
+~~~
 
-## Correction levels
+### Windows PowerShell
 
-- **Opt-in corrections** cover high-confidence punctuation with a unique anchor.
-- **Editor approval** covers proposals such as italicising a publication,
-  using a known journal abbreviation, formatting volume and issue, putting
-  a labelled volume before pages, keeping pages over an ISBN, and linking
-  a verified DOI.
-- **Review only** covers conflicting evidence, uncertain identifiers, and
-  numeric locators that cannot be confirmed as article numbers.
+~~~powershell
+py -3.11 -m venv .venv
+$env:PYTHONPATH = (Resolve-Path src).Path
+$python = ".\.venv\Scripts\python.exe"
+& $python -m pip install -r requirements.txt
+& $python -m reflint demo
+~~~
 
-The shared planner recognises journal, article, conference, book and thesis
-layouts. For example, a printed `Vol. 12, No. 2, 45-53` can become
-`12(2), 45-53` without changing the numbers. The proposal includes the
-formatted reference, the exact edits and a separate list of evidence gaps.
-Incomplete layouts still get field checks. Unidentified spans are left in
-place. Other source types have checks but no complete formatting template.
+In a new PowerShell window, repeat the `$env:PYTHONPATH` and `$python` lines.
+These commands use the virtual environment directly, so activation is optional.
 
-Every correction records its rule, source, confidence and original text. The
-Word add-in supports refresh, clear and undo-safe markup. Highlights are only
-used for items requiring review.
+### macOS or Linux
 
-## Review in the browser or Word
+~~~bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+export PYTHONPATH="$PWD/src"
+python -m pip install -r requirements.txt
+python -m reflint demo
+~~~
 
-**Focus** lets you inspect one reference at a time. Use Alt + Left or Right
-outside text inputs to navigate. Skip leaves the current reference unchanged.
-The primary action covers the displayed number of remaining eligible edits.
-Individual controls let you accept just one. Word navigates to the matching
-text when the location is unique and otherwise selects the paragraph.
+Repeat the activation and `export` lines in each new shell. For the remaining
+PowerShell examples, replace `& $python` with `python` in an activated shell.
 
-The three-dot menu jumps to the next edit, verification or field evidence.
-Hover or focus an edit to highlight its location. Reduced motion turns off
-animated navigation and pointer effects.
+### Check your first result
 
-**Possible duplicates** appears in the field filter when references share a
-printed DOI or repeat the same text after case and whitespace normalization.
-Open Verification to jump to the related reference. The jump switches to the
-duplicates filter if the other reference was hidden. A repeated DOI may be
-a copied identifier. RefLint keeps both entries and leaves the check open.
+Look for `3 references | Editorial 1 | Verify only 1`. The first example
+previews `2024.` where the input had `2024,`. The second has an unverified DOI.
+The third needs an editorial decision. The examples are synthetic and stay
+offline. No files are written by the demo.
 
-**Table** compares originals with all eligible proposals. Expand a row for
-individual edits. Pick a page or all filtered results across pages. Hidden
-rows remain picked but are excluded from confirmation. **Review batch**
-lists exactly what you picked. Approval leaves verification questions open.
-**Mark reviewed** is a separate progress marker.
+## Browser walkthrough
 
-- In the browser, approval selects edits for a copy. Undo the last approval
-  from its banner or change individual selections before downloading.
-- In Word, confirm to write to the open document. RefLint clears its own
-  review markup before editing, checks every selected range before sending
-  replacements and rescans once afterward. A changed, ambiguous or complex
-  target can stop the batch. Apply overlapping Word ranges individually.
-  A Word error during writing can leave partial changes. Check the result
-  and use Word Undo as needed.
+~~~powershell
+& $python -m reflint web
+~~~
 
-## Check a manuscript and resume a review
+Open [the local workspace](http://127.0.0.1:8767/) and keep the terminal
+running. [Health](http://127.0.0.1:8767/health) should return `"status": "ok"`.
+If port 8767 is busy, use `& $python -m reflint web --port 0` and open the
+address printed in the terminal. Press Ctrl+C to stop the server.
 
-- **Match in-text citations locally** checks paragraphs before References in
-  a Word document. Open **Citations** to see missing and ambiguous matches.
-  Word can select the corresponding body paragraph. The browser shows the
-  paragraph number. The citation filter also surfaces possibly uncited entries.
-  Author-year and bracketed-number citations are supported. Numbered citations
-  use explicit labels when present and otherwise assume reference order.
-  No uncited warnings are inferred if no supported citations are found.
-  Pasted lists, footnotes and arbitrary table layouts lack this coverage.
-- **Possible duplicates** also finds similar titles with the same first
-  author and year. Compare the entries before deciding whether separate versions
-  are intentional. RefLint never merges entries.
-- **Verify printed DOIs with Crossref** checks publication notices too.
-  A retraction or expression of concern stays visible in Verification.
-  No reported notice is not proof that a work remains current.
-  Enable title search for missing DOIs to compare up to five candidates.
-  Selecting a preference and adding a reason records evidence only.
-- **Import BibTeX, RIS or CSL JSON** accepts UTF-8 files up to 1 MB and
-  1,000 records on the local server. Use **Review imported references** in
-  the browser for a plain-text review, or load a library alongside a manuscript.
-  Word exposes the importer in **Scan settings**. Compare records by DOI or title
-  in Verification, or copy individual entries. The import does not insert
-  fields into Word. Expand custom BibTeX macros first. Keep the source library
-  for metadata that has no plain-text equivalent.
-- **Session** saves the current document's review file. For restricted Word
-  downloads, save the recovery text privately instead. Scan the same original
-  with the same settings, open Session and load the file or paste its recovery
-  text. RefLint checks the source and proposed edits. Restored edits return
-  as picks. Inspect **Table** and approve again. Reimport any evidence library
-  separately. The file holds decisions, DOI preferences and notes, so it may
-  contain sensitive information. No background manuscript storage is added.
-- The undo and redo arrows keep up to 50 review decisions per scan. In Word
-  they are inside Session. Use native Word Undo and Redo for document changes,
-  then rescan. A saved review file cannot revert an edited manuscript.
+1. Choose **Take a quick tour**. With empty input and the default offline
+   settings, choose **Load example** on the last step. You can also choose
+   **Try an example** on the input screen.
+2. Keep **RefLint · Local** selected and choose **Scan references**. You
+   should see five references. Inspect the first original and preview.
+3. Choose an individual edit or **Select safe punctuation**. Check the
+   proposed wording before downloading. **Clear selection** lets you start over.
+4. For a batch, switch to **Table**, filter the rows and choose individual
+   edits or **Select filtered**. Choose **Review batch**, inspect the count
+   and details, then **Approve for copy**. Hidden picks are excluded from
+   this confirmation. Check the overall selection before export.
+5. Choose **Download copy**. RefLint checks the selected edits against the
+   source and rescans the copy. Choose **Review the downloaded copy** to
+   inspect remaining issues. **Export report** saves the findings and
+   decisions separately as JSON.
 
-## Word add-in
+Use **Back to input** for your own document. Choose one or more standard
+`.docx` files up to 20 MiB each. Give the bibliography its own **References**
+heading and put one entry in each paragraph. For plain text, choose
+**Paste text** and enter one reference per line. Plain text cannot show whether
+a journal was italicized. Download each document and save any pending review
+before closing the tab.
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-mkdir -p addin/certs
-mkcert -install
-mkcert -cert-file addin/certs/localhost.pem \
-  -key-file addin/certs/localhost-key.pem localhost 127.0.0.1
-PYTHONPATH=src .venv/bin/python -m reflint.addin_api \
-  --cert addin/certs/localhost.pem \
-  --key addin/certs/localhost-key.pem
-```
+## Terminal walkthrough
 
-Open `https://localhost:8765/health`, then sideload `addin/manifest.xml` in
-Word for the web. For desktop Word, use Microsoft's
-[Windows sideloading instructions](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins)
-with the supplied PNG manifest icon. Open a manuscript and select **Scan references**. The
-document should have a standalone `References` heading and one reference per
-paragraph.
+~~~powershell
+& $python -m reflint
+~~~
 
-The pane opens the first reference directly. Choose **List**
-to search or filter the list, then press Enter on a reference to return to
-its details. The progress bar counts references marked reviewed. The pane
-can apply safe corrections, refresh highlights, clear RefLint markup,
-and navigate to each affected reference. Scans start read-only. Select a
-proposed edit to apply it and rescan. Bulk punctuation
-correction is opt-in under **Scan settings**. Complex Word runs can require
-manual editing. The shared parser works with the optional classifier disabled.
+Press Enter for the demo, choose **2** to check a TXT or DOCX offline, or
+choose **3** for the web server. Without an interactive terminal, the command
+prints help. Direct commands work in either setting.
 
-The pane sends the References section in batches of up to 100 entries,
-including formatting. It checks the returned text against the original Word
-paragraphs before using the results for navigation or edits. Blank lines
-keep their positions in the document. Separate DOI lookups use smaller
-batches of up to 20 entries.
+~~~powershell
+& $python -m reflint check --help
+& $python -m reflint check ".\references.txt"
+& $python -m reflint check ".\paper.docx" --engine local
+& $python -m reflint check ".\paper.docx" --json
+~~~
 
-The Word API accepts browser requests from the local HTTPS pane by default.
-For a separately hosted pane set `REFLINT_WORD_ORIGINS` on the API to its
-exact HTTPS origin, including a nonstandard port if used. Separate multiple
-origins with commas and omit trailing slashes. Configure the API address
-in `addin/config.js`. Keep the local upload service on loopback. For remote use,
-place the Word API behind an authenticated HTTPS gateway with request limits.
-The origin check does not authenticate clients.
+Replace the paths with your files. Use UTF-8 text with one entry per line and
+an optional first line reading `References`. DOCX uses the heading convention
+above. The CLI accepts up to 1,000 entries of 10,000 characters each and files
+up to 20 MiB. It reports proposed changes and leaves the file untouched.
+`--json` prints reference text, parsed fields, operation details and routes to
+standard output. Keep this output private.
 
-### Optional GROBID extraction
+A successful check can still have pending reviews. In JSON, inspect `editorial`,
+`verify_only` and each reference's `route`. The CLI conservatively flags Word
+ranges with protection. Use the browser or Word for document-wide citation
+matching, duplicate detection, selecting individual edits and saving a review.
 
-The built-in parser reads the printed authors, date, title, source and
-numbered suffix. It keeps character positions and competing title boundaries.
-It works without Docker. With GROBID, the parser fills missing fields and
-reports the two readings separately. Conflicting boundaries stay in review
-unless resolved by independent evidence. The IJVSS checker controls edits.
-Only a printed DOI can trigger direct lookup. A fragmented DOI is held for review.
+## Review queues
 
-For optional GROBID extraction, install Docker and choose a service in the
-repository root. Each command downloads a pinned image on first use.
+**Needs review** counts each pending reference once. Start with **Editorial**
+and follow with **Verify only**. In the Word pane, open **List** to see these
+filters.
 
-| Hardware preference | Installation and startup | Local port |
+| Queue | Example | What to do |
 | --- | --- | --- |
-| Lower memory | `docker compose up -d crf` | 18070 |
-| Higher extraction accuracy on CPU | `docker compose up -d deep` | 18071 |
-| Switch freely between both | `docker compose up -d crf deep` | Both |
+| Editorial | Printed pages disagree with verified metadata, a publication alert appears, or an edit needs approval | Compare the original, evidence and proposed change. Resolve conflicts before accepting anything. |
+| Verify only | A lookup timed out or the reader cannot confirm where the title ends | Retry verification or consult the source. The reference remains pending. |
+| No mandatory review | A punctuation preview is available with no unresolved checks | Inspect any optional edits. A clean local scan alone cannot prove identity. |
 
-Choose **Reference parser** under **Scan settings** before scanning. Changing the
-selection applies to the next scan. Both services run on the API host and
-neither requires a GPU. To release memory, use `docker compose stop crf`
-or `docker compose stop deep`. Changing the selection alone does not stop a
-container. If a selected service is down, the pane reports incomplete
-extraction and keeps the ordinary scan findings. In the browser, switch to
-**RefLint · Local** and try again. A failed file does not block the rest of a batch.
+An item with both kinds of issue goes into **Editorial**. The evidence remains
+visible. **Formatting** and **Verification** are overlapping views of the
+underlying findings. Their counts cannot be added to estimate the workload.
 
-Word rescans after each punctuation pass. If you enable
-**Verify printed DOIs with Crossref**, RefLint
-looks up the printed identifiers in its cache and sends uncached identifiers
-to Crossref while GROBID parses the text. Without that option no online
-requests are made by extraction. References without a DOI use local rules
-unless you also enable title search. That option sends eligible extracted
-titles, including those of otherwise clean references, to Crossref and caches the results locally. RefLint checks the returned
-authors, dates and publication details before clearing a warning. A unique corroborated candidate can be approved as an HTTPS link.
-The scan itself leaves the document unchanged.
-The separate Word action **Find and verify DOIs** uses the same verification
-and edit planner with the local parser. It queries printed DOIs or extracted
-titles and never falls back to sending the entire citation.
-For missing identifiers the candidate must be unique and agree on title,
-author surnames and year. Supporting evidence depends on the source.
-Journal articles require the venue and printed numeric details. Books need
-a matching ISBN, conferences need the event name and place, and theses need
-the institution listed as the dissertation publisher. Insufficient evidence
-keeps the DOI out of the copy.
-An empty or unavailable optional title search leaves local checks in place.
-The verification panel shows the outcome. Multiple identity matches,
-same-title discrepancies and unsupported DOI suggestions still need review.
-An identity match does not certify IJVSS formatting or resolve every field.
-After extraction, select a field in the review toolbar to inspect its extracted
-value alongside available Crossref evidence. A reference can appear in several
-filters. These checks leave the original warnings and the manuscript intact.
+The glassbox shows the original fields, evidence, rules and proposed operations.
+A missing optional issue can be omitted. An ambiguous page or article number
+stays open. A matching DOI does not authorize a journal abbreviation, italics
+or a change to the volume. **Mark reviewed** tracks progress only.
 
-The extraction API returns a `decisions` map alongside the extracted fields.
-It records what matched Crossref, what is equivalent, what was only observed
-in print and what remains unresolved. For example, a journal abbreviation can
-be equivalent even when the page range disagrees. An issue omitted in print
-stays omitted. DOI identity, source formatting and editorial approval remain
-separate checks. An identity conflict always stays in review.
+## Word on Windows
 
-Use the DOI filters in either editor to distinguish a failed request, an
-absent Crossref record, an uncertain match and a conflict. A failed lookup
-keeps the printed identifier unchanged and pending. Rescan to retry it.
-The API exposes this distinction in `glassbox.doi_check`.
+The local add-in uses HTTPS on `localhost:8765`. The supplied
+[manifest](addin/manifest.xml) expects that exact host and port. Install
+[mkcert](https://github.com/FiloSottile/mkcert) if needed. The install command
+adds a local development certificate authority to your trust store. Follow
+your organization's certificate policy and keep private keys local.
 
-For matched DOIs, RefLint can recover a venue from a complete printed
-layout when the title boundary and registered name agree. Registered
-abbreviations require matching printed locators. Series letters and
-conference editions remain significant. A provider-only issue stays omitted.
+~~~powershell
+New-Item -ItemType Directory -Force -Path addin/certs
+mkcert -install
+mkcert -cert-file addin/certs/localhost.pem -key-file addin/certs/localhost-key.pem localhost 127.0.0.1
+& $python -m reflint.addin_api --host 127.0.0.1 --port 8765 --cert addin/certs/localhost.pem --key addin/certs/localhost-key.pem
+~~~
 
-Both interfaces show one review panel per reference.
-**Formatting** covers disputed operations and edits needing approval.
-**Verification** covers unresolved bibliographic evidence.
-**Needs review** counts their union once. Preview-only suggestions may
-still take a manual action even when there is no unresolved decision.
+1. Keep the service running. Open [the Word health endpoint](https://localhost:8765/health)
+   and confirm a successful response without a certificate warning.
+2. For local testing, follow [Microsoft's shared catalog instructions](https://learn.microsoft.com/en-us/office/dev/add-ins/testing/create-a-network-shared-folder-catalog-for-task-pane-and-content-add-ins).
+   Place only `addin/manifest.xml` in a dedicated shared catalog folder.
+   In Word, add the folder's network path under **File > Options > Trust Center >
+   Trust Center Settings > Trusted Add-in Catalogs**. Enable **Show in Menu**,
+   then restart Word.
+3. Open **Home > Add-ins > Advanced**, choose the shared folder and add
+   **RefLint**. Use a disposable manuscript copy for the first scan.
+4. Choose **Take a quick tour** and **Open settings**. Leave **Apply safe
+   punctuation during the scan** off for read-only scanning. With it enabled,
+   Word writes eligible corrections and rescans during the scan.
+5. Choose **Scan references**. Use **Focus** for one entry, **Go to reference
+   in Word** to locate it, or **List** to filter. **Table > Review batch >
+   Apply in Word** changes the open document and triggers a rescan.
+6. **Highlights > Apply markup** adds review highlights. Use **Clear RefLint
+   markup** to remove tracked highlights. For document edits use Word Undo,
+   then rescan. Save the document under a separate name.
 
-The extraction response includes a `layout` of printed fields and offsets,
-a versioned `plan` with proposed text and italic spans, and a `glassbox` with `operations`, `omitted`,
-`verification`, `formatting_review` and `needs_review`. Each operation records
-its rule, dependencies, original span, reason, source and confidence.
-Only `auto` operations are eligible for the existing opt-in minor corrections.
-Word applies at most one per paragraph before rescanning. An independent
-year punctuation fix can proceed while the page range remains disputed.
-`preview` shows a suggestion, `approve` requires editorial consent, `review`
-holds a disputed operation and `skip` leaves the text alone. A missing DOI
-does not require formatting. A confirmed omitted issue stays omitted even
-when Crossref lists one. Printed discrepancies and missing essential fields
-still need verification. Rules-only scans do not require GROBID.
+The web workspace works independently of the add-in. Do not point the Word
+manifest at the plain HTTP browser server.
 
-The `applicability` map distinguishes fields that are present, optional,
-inapplicable, missing and required, or still uncertain. The glassbox
-`evidence` map distinguishes provider gaps from disagreements and equivalent
-values. For example, a printed book with a recognized publisher can be
-recognized without adding a publication city. A spelling variant in a DOI
-title needs a matching year, authors, journal and printed numeric details.
-An ambiguous year or different surname remains a verification concern.
+## Optional GROBID services
 
-A `linked` formatting warning points to a shared verification task. Its
-original scan finding and field evidence remain available for diagnosis.
-The **Changes** filter includes selectable edits and preview suggestions.
-The API exposes pending approvals, disputes and previews through
-`glassbox.needs_action`. Safe punctuation changes alone do not require review.
+The built-in parser runs without Docker. For another reading of each entry,
+start Docker with Compose and choose one of these commands. The first run
+downloads the pinned images in [compose.yaml](compose.yaml).
 
-## Local web interface
+| Choice | Start from the repository root | Health check |
+| --- | --- | --- |
+| Lower-memory CRF | `docker compose up -d crf` | [Port 18070](http://127.0.0.1:18070/api/isalive) |
+| Deep learning | `docker compose up -d deep` | [Port 18071](http://127.0.0.1:18071/api/isalive) |
+| Both | `docker compose up -d crf deep` | Check both URLs |
 
-From the repository root in PowerShell, run the first two commands once.
+Wait for `true` at the relevant health URL. Choose the matching **Reference
+parser** in **Scan settings** before the next scan, or run one of these checks.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-$env:PYTHONPATH = "src"
-.\.venv\Scripts\python.exe -m reflint.addin_api --web --port 8767
-```
+~~~powershell
+& $python -m reflint check ".\references.txt" --engine crf
+& $python -m reflint check ".\references.txt" --engine deep
+~~~
 
-Open [RefLint on this computer](http://127.0.0.1:8767/). On macOS or Linux
-use `PYTHONPATH=src .venv/bin/python -m reflint.addin_api --web --port 8767`
-after installing the requirements. Stop the server with Ctrl+C. The browser
-mode binds to loopback, rejects cross-origin requests and loads local assets.
-The HTTPS Word server and hosted configurations do not serve upload routes.
+Each enabled parser receives the reference text on loopback. Selecting a
+different engine leaves the containers running. Use `docker compose ps` to
+inspect them and `docker compose stop crf deep` to release their memory.
 
-1. Choose one or more ordinary .docx files (20 MB each) or paste one
-   citation per line. Documents need a standalone References heading and
-   one citation per body paragraph. Plain text has no italic information.
-2. Scan locally or opt into the extra checks above. In a batch, choose
-   the document to review. Search by text or reference number, or filter by
-   disputed field, high-confidence edits, review status or findings.
-3. Compare formatting and verification separately. Open **Field evidence**
-   to see the readings, agreements, omissions and unresolved details.
-   Tab moves between controls, Enter opens a reference and Space toggles
-   a change. **Mark reviewed** tracks progress without approving any edits.
-4. Select individual changes, all proposed edits for one reference, or all
-   eligible punctuation in this document. Preview and download a separate
-   copy. An approval is tied to the exact file, paragraph, text, italics, links, edit and rule
-   version. Rescan after restarting the server. A verified HTTP DOI can be
-   upgraded to HTTPS when one whole link matches the printed identifier.
-   RefLint preserves other links and refuses overlapping changes. Fields,
-   annotations, tracked edits and mixed styles can require a manual edit.
-   Check inherited styles and references inside tables in Word.
-5. Before download, the workspace reopens the copy and checks the text,
-   paragraph positions, italics and link targets against your selections.
-   It then rescans the copy with the same lookup settings. Select
-   **Review the downloaded copy** to see remaining work. The document
-   picker keeps the original and the rescanned copy separate.
-6. **Export report** saves the references, evidence and selections as JSON.
-   After a successful rescan the original's report includes applied edits
-   and remaining checks from the latest download. Download each document and report separately
-   before leaving. Closing the page discards unsaved progress. Online
-   metadata queries and responses use the existing local SQLite cache.
+## Evidence and privacy
 
-The first scan is read-only. A download without any selections returns
-the original Word file. For pasted references the download is plain text.
+- **Offline** is the default. Local extraction does not contact Crossref.
+  Previously cached DOI titles can still inform local checks. The Word host
+  loads Microsoft's Office.js separately. Keep the server on loopback.
+- **Verify printed DOIs with Crossref** sends identifiers for lookup.
+  **Also search by title for missing DOIs** additionally sends eligible
+  extracted titles. Word's **Find and verify DOIs** initiates a separate
+  online check. Use online features only when permitted for the manuscript.
+- Online checks cache provider results and query keys locally for reuse.
+  Entries refresh after 24 hours on lookup. Set `REFLINT_DOI_CACHE` to a
+  private, writable SQLite path to change `data/crossref_cache.sqlite3`.
+  A timeout, rate limit or missing record cannot establish a wrong DOI.
+- Up to five DOI candidates can be compared. A preference records evidence.
+  Adding a corroborated DOI requires approval. Publication notices depend
+  on provider coverage. Absence of an alert does not rule out retraction.
 
-## Repository layout
+The equivalent online terminal commands are
 
-```text
-addin/                 Word manifest and host configuration
-  shared/              Review workspace, API client and styles
-  word/                Office document access and markup
-  web/                 Local upload and download workflow
-src/reflint/           Entry points, pipeline and versioned IJVSS policy
-  parsing/             Printed spans, identifiers and GROBID adapters
-  verification/        Provider queries, evidence and reconciliation
-  formatting/          IJVSS checks and correction plans
-  documents/           Word document processing and annotations
-  research/            Corpus, training and evaluation tools
-tests/                 Engine, API, Word and browser regression suites
-data/ijvss_bibliography_samples.jsonl
-data/reference_type_logistic.joblib
-```
+~~~powershell
+& $python -m reflint check ".\references.txt" --online
+& $python -m reflint check ".\references.txt" --engine deep --online --search-titles
+~~~
 
-Generated reports, caches, review documents, training exports, Python caches,
-and temporary uploads are ignored and are not part of the deliverable.
+### Document checks and recovery
 
-## Development commands
+- **Match in-text citations locally** checks text before the References
+  section for author-year and bracketed numeric citations. Inspect ambiguous,
+  missing and potentially uncited entries. Footnotes and complex tables have
+  limited coverage. Compare possible duplicates by DOI, text or similar title
+  with matching first author and year. RefLint never merges entries.
+- **Import BibTeX, RIS or CSL JSON** accepts a UTF-8 library of up to 1 MB
+  and 1,000 records. Expand custom BibTeX macros first. Compare against the
+  manuscript or choose **Review imported references** in the browser.
+- **Session > Save review file** stores decisions and notes for one document.
+  Save recovery text privately if downloads are blocked. To resume, scan the
+  same original with the same settings, choose **Session > Resume from review
+  file** or use recovery text, then inspect and reconfirm restored picks in
+  **Table**. Reimport any library separately. Undo and redo keep up to 50
+  review decisions per scan.
+- The browser verifies selected edits against the scanned Word file. Restarting
+  the service or changing the source requires a fresh scan. Protected spans may
+  require manual edits in Word. Use ordinary unsigned DOCX files without
+  macros, encryption, embedded objects or external templates.
 
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests
+## Troubleshooting
+
+| Symptom | Next step |
+| --- | --- |
+| `No module named reflint` | Return to the repository root and set `PYTHONPATH` again in the current shell. |
+| Port busy or an old interface appears | Stop your earlier server with Ctrl+C or use `web --port 0`. Open the newly printed address. |
+| GROBID unavailable | Check `docker compose ps` and the health URL, or switch to Local and rescan. |
+| No references found | Put `References` on a standalone line and start a new paragraph for each entry. |
+| Classifier unavailable or version warning | Use `& $python -m reflint web --no-ml` or add `--no-ml` to the Word service command. The optional type classifier is separate from GROBID. |
+| Word cannot connect | Check the trusted HTTPS health URL, manifest port and running server. Keep certificate keys outside the catalog. |
+
+## Development and validation
+
+The [pipeline](src/reflint/pipeline.py) combines the parser and optional
+GROBID reading with verification. [Formatting rules](src/reflint/ijvss_rules.json)
+and [edit plans](src/reflint/formatting/templates.py) determine what can change.
+[Routing](src/reflint/verification/routing.py) prioritizes pending checks after
+planning. The [shared interface](addin/shared) serves both clients. The
+optional classifier suggests a type only when rules are inconclusive and its
+score reaches 0.75. Load only trusted model files.
+
+Run the Python and Node.js tests from the repository root.
+
+~~~powershell
+& $python -m unittest discover -s tests
 node --test tests/review_markup.test.cjs
-```
+~~~
 
-Optional browser checks use an installed Chrome, the running local workspace
-on port 8767 and temporary test packages. In PowerShell run
+For browser and accessibility checks, install Chrome, start the web workspace
+on port 8767, then run these commands in a second PowerShell window with the
+environment variables from setup. For another port, set `$env:REFLINT_TEST_PORT`
+to its number first.
 
-```powershell
+~~~powershell
 npm install --prefix "$env:TEMP\reflint-ui-tests" --ignore-scripts playwright-core axe-core
 $env:NODE_PATH = "$env:TEMP\reflint-ui-tests\node_modules"
+$env:PYTHON = (Resolve-Path $python).Path
 node --test tests/workspace.browser.cjs
-```
+~~~
 
-Inspect one document as structured findings:
+The browser suite simulates Office APIs. Also test scan, apply, refresh,
+clear and undo in desktop Word before shipping changes to the add-in.
 
-```bash
-PYTHONPATH=src python3 -m reflint.highlight --findings-json path/to/paper.docx
-```
+For a regression comparison, freeze the same inputs and provider responses
+for both versions. Keep real samples and labels outside the repository.
 
-The command-line workflow remains available for regression testing, but the
-Word add-in and local web interface are the supported user-facing deliverables.
+~~~powershell
+& $python -m reflint.research.review_regression labels.json baseline.json candidate.json
+~~~
 
-## Privacy and external lookups
-
-The local web API returns a temporary `source_id` for each Word reference.
-Pass these values in order as `source_ids` on extraction. Each selected edit
-must include its returned receipt on export. Restarting the server or
-changing the input file requires another scan. Files with embedded objects,
-active controls or external resources such as linked templates cannot be
-processed in the browser. Ordinary hyperlinks are supported.
-
-Rule-only checks run locally. Online verification sends only extracted
-bibliographic query text to Crossref.
-The original manuscript is not uploaded to those services. Lookups have
-timeouts and a local cache. Online lookups refresh cached records after 24 hours. A failed lookup leaves verification unresolved.
-The review distinguishes an absent Crossref record, a timeout, a rate
-limit, unreadable metadata and an actual conflict. A missing Crossref
-record alone cannot establish that a DOI is invalid.
-
-## Compare review decisions offline
-
-Freeze the references, provider responses and independent field labels before
-changing review logic. Run both versions on identical inputs. Keep the files
-outside the repository. With `src` on the Python path, run
-
-```powershell
-python -m reflint.research.review_regression labels.json baseline.json candidate.json
-```
-
-Use JSON objects keyed by the same opaque sample IDs. Each run maps an ID to
-its extraction result, including `fields` and `glassbox`. Labels can cover a
-subset of samples. For example, a label file can contain
-`{"r1":{"fields":{"year":"2024","authors":["Ray"]}},"r2":{"must_review":true}}`.
-Word fields ignore spacing, case and punctuation. Numeric fields retain
-leading zeros. Author order matters. DOI comparisons ignore case and the
-HTTPS resolver prefix.
-
-The command exits with status 1 for a lost field match, a missed required
-review, a cleared label mismatch, an unlabelled release or a changed set of
-automatic edits. Invalid inputs exit with status 2. Only labelled fields
-are scored. Check editorial correctness of proposed changes separately.
-
-## Model fallback
-
-The logistic-regression model is used only when deterministic reference-type
-rules are uncertain. It does not override formatting rules or metadata
-verification. Predictions at or above 0.75 are labelled as suggestions.
-Lower scores are withheld. Use `--no-ml` to disable the optional classifier.
+Use JSON objects keyed by sample ID. Each run maps IDs to extraction rows with
+`fields` and `glassbox`. A label file can cover a subset, for example
+`{"a":{"fields":{"year":"2024"}},"b":{"must_review":true}}`.
+Exit 1 flags regressions, false clears, unlabelled releases or changed automatic
+edits. Exit 2 means invalid input. Score only labelled fields and report both
+review queues. Moving work between queues cannot establish an accuracy gain.
