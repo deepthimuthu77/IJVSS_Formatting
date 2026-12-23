@@ -111,6 +111,25 @@ def supported_source(text, row, work):
             and key(event.get('name')) == key(name) and key(event.get('location')) == key(printed['place']))
 
 
+def search_warning(row):
+    """An optional search can add a concrete concern, never a mandatory missing DOI."""
+    status = row['search_status']
+    if status == 'invalid_response':
+        return 'Check invalid DOI candidate data from Crossref'
+    if status == 'ambiguous':
+        return 'Multiple DOI candidates match the title, authors and year'
+    if status == 'candidate':
+        return 'Check publication details before using the suggested DOI'
+    if status == 'unconfirmed':
+        title = key(row['fields'].get('title'))
+        for candidate in row.get('candidates', []):
+            if title and key(candidate['title']) == title and (
+                    candidate['publication']['notices'] or candidate['year']
+                    or any(candidate['authors'])):
+                return 'Check the author or year evidence for the same title'
+    return None
+
+
 def assess(text, row, candidates):
     if not isinstance(candidates, list):
         row['search_status'] = 'unavailable'

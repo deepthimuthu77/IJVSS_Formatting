@@ -197,8 +197,11 @@ class TemplateTests(TestCase):
         self.assertEqual(row['candidate_doi'], WORK['DOI'])
         self.assertEqual(row['plan']['text'], TEXT + ' ' + URL)
         self.assertEqual(next(o for o in edits(row) if o['rule'] == 'DOI_ADD')['action'], 'approve')
+        empty = plan(TEXT, search=[])
+        self.assertEqual(empty['search_status'], 'unconfirmed')
+        self.assertFalse(empty['glassbox']['verification'])
+        self.assertFalse(any('url' in op['change'] for op in edits(empty)))
         for records in (
-            [],
             [dict(WORK, page='45-57')],
             [dict(WORK, author=[{'family': 'Doe'}])],
             [WORK, dict(WORK, DOI='10.1234/other')],

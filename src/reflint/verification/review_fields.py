@@ -8,6 +8,7 @@ from .reconcile import key, venue_matches
 
 
 TARGETS = {
+    'Check the author or year evidence for the same title': ('authors', 'year', 'title'),
     'Check author names': ('authors',),
     'Check author list': ('authors',),
     'Unconfirmed author boundary': ('authors',),

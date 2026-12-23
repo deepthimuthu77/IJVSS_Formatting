@@ -15,6 +15,27 @@ WORK = {'DOI': '10.1234/example', 'title': [FIELDS['title']], 'author': [{'famil
 @patch('reflint.pipeline.extract', return_value=FIELDS)
 @patch('reflint.pipeline.search')
 class TitleSearchTests(unittest.TestCase):
+    def test_optional_search_cannot_turn_an_empty_result_into_an_error(self, search, extract):
+        text = TEXT.replace('Traffic, ', 'Traffic, 12(2), ')
+        extract.return_value = dict(FIELDS, volume='12', issue='2')
+        for replies in (None, [], [dict(WORK, title=['Different paper'])]):
+            search.return_value = replies
+            row, = review([text], 'deep', None, True, True)
+            self.assertFalse(row['glassbox']['needs_review'])
+            self.assertIn(row['search_status'], ('unavailable', 'unconfirmed'))
+            self.assertEqual(row['plan']['text'], text)
+            self.assertNotIn('candidate_doi', row)
+
+    def test_optional_search_keeps_substantive_disagreements(self, search, extract):
+        text = TEXT.replace('Traffic, ', 'Traffic, 12(2), ')
+        extract.return_value = dict(FIELDS, volume='12', issue='2')
+        for replies in ([dict(WORK, page='34-42')], [WORK, dict(WORK, DOI='10.1234/next')],
+                        [dict(WORK, author=[{'family': 'Smith'}])]):
+            search.return_value = replies
+            row, = review([text], 'deep', None, True, True)
+            self.assertTrue(row['glassbox']['needs_review'])
+            self.assertNotIn('candidate_doi', row)
+
     def test_requires_two_switches(self, search, extract):
         for online, enabled in ((False, True), (True, False)):
             self.assertTrue(review([TEXT], 'deep', None, online, enabled)[0]['review'])

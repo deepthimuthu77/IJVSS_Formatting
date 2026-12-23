@@ -114,6 +114,12 @@ function fieldValue(value) {
 }
 
 function searchLabel(extraction) {
+  const note = {
+    insufficient_fields: 'Too little information to search by title.',
+    unavailable: 'Crossref title search unavailable.',
+    unconfirmed: 'No confirmed match from the title search.'
+  }[extraction.search_status];
+  if (note) return note + ' No DOI will be added.';
   if (extraction.search_status === 'candidate' && extraction.unverified_doi) {
     return 'Unverified DOI suggestion · ' + extraction.unverified_doi +
       ' · Check publication details before use.';

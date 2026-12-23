@@ -19,7 +19,7 @@ from .formatting.operations import glassbox, inspect_text
 from .verification.publication import attach_publication, comparison
 from .verification.reconcile import key, reconcile
 from .verification.review_fields import review_fields
-from .verification.title_search import assess, query_title, search
+from .verification.title_search import assess, query_title, search, search_warning
 
 
 LOOKUP_MESSAGES = {
@@ -210,14 +210,20 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 if title not in searches:
                     searches[title] = search(title, cache)
                 works = searches[title]
+                invalid = False
                 if isinstance(works, list):
-                    works = [w for w in works[:5] if valid_work(w)]
+                    batch = works[:5]
+                    works = [w for w in batch if valid_work(w)]
                     row['candidates'] = comparison(text, row, works)
-                assess(text, row, works)
+                    invalid = len(row['candidates']) != len(batch)
+                if invalid:
+                    row['search_status'] = 'invalid_response'
+                else:
+                    assess(text, row, works)
             else:
                 row['search_status'] = 'insufficient_fields'
-            if row['search_status'] != 'corroborated':
-                row['review'].append('Missing DOI could not be verified')
+            if warning := search_warning(row):
+                row['review'].append(warning)
     for index, ((text, _, _, doi), row, observed) in enumerate(zip(results, rows, italics)):
         work = metadata.get(doi)
         if doi in replies and work is None:

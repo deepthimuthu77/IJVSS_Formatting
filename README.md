@@ -200,6 +200,9 @@ Journal articles require the venue and printed numeric details. Books need
 a matching ISBN, conferences need the event name and place, and theses need
 the institution listed as the dissertation publisher. Insufficient evidence
 keeps the DOI out of the copy.
+An empty or unavailable optional title search leaves local checks in place.
+The verification panel shows the outcome. Multiple identity matches,
+same-title discrepancies and unsupported DOI suggestions still need review.
 An identity match does not certify IJVSS formatting or resolve every field.
 After extraction, select a field in the review toolbar to inspect its extracted
 value alongside available Crossref evidence. A reference can appear in several
