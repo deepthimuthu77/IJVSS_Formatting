@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
+  <a href="docs/walkthrough/README.md">Walkthrough</a> ·
   <a href="#onboarding-options">Onboarding</a> ·
   <a href="#command-line">CLI</a> ·
   <a href="#word-add-in">Word add-in</a> ·
@@ -25,6 +26,10 @@ triggered it. You can fix punctuation while leaving a disputed DOI open for veri
 The built-in parser runs locally. Crossref lookups and both GROBID engines are optional.
 
 ![RefLint showing five example references, with two punctuation fixes selected and a side-by-side preview](docs/review.png)
+
+**[Follow the screenshot walkthrough](docs/walkthrough/README.md)** to see setup,
+batch approval, recovery and a DOCX rescan in Chrome. To browse offline, open
+`docs/walkthrough/Walkthrough.html` in the extracted project folder.
 
 ## Quickstart
 
@@ -122,6 +127,8 @@ Select **Start tutorial** under **Review references** in the browser or
 controls and blurs the surrounding page. Follow the numbered tips and click
 the highlighted control. Use **Next** for steps that only explain something.
 The tour respects your system’s reduced motion setting.
+You can also [preview all 11 tutorial steps](docs/walkthrough/README.md#guided-tour)
+before launching RefLint.
 
 In the browser, load five
 sample references, scan them, approve a batch, compare the preview and

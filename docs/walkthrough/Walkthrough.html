@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RefLint · Chrome walkthrough</title>
+  <style>
+    body{margin:0 auto;padding:4vw;max-width:1200px;font:17px/1.5 system-ui;color:#18233d;background:#f4f5fb}
+    h1{margin-bottom:0;letter-spacing:-.04em}
+    h2{margin-top:2em}
+    p{max-width:760px}
+    section{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr))}
+    a{display:block;text-decoration:none;color:#382795;background:white;padding:12px;border-radius:14px;box-shadow:0 5px 15px #2123590f}
+    a:hover,a:focus{outline:3px solid #9481fe}
+    img{display:block;width:100%;height:auto;border-radius:9px}
+    strong{display:block;padding:6px}
+  </style>
+</head>
+<body>
+  <h1>RefLint · Chrome walkthrough</h1>
+  <p>Select a screenshot to open it at full size. All references and documents in this walkthrough are synthetic.</p>
+  <h2>Quick launch</h2>
+  <p>On Windows, use the welcome screen to pin RefLint to Start or add a desktop shortcut.</p>
+  <section>
+    <a href="quick-launch.png">
+      <img loading="lazy" alt="" src="quick-launch.png">
+      <strong>Find the Quick launch buttons</strong>
+    </a>
+  </section>
+  <h2>Guided tour</h2>
+  <p>Choose Start tutorial in the browser. The spotlight highlights the next control. You can try all 11 steps with the built-in examples.</p>
+  <section>
+    <a href="spotlight-01.png">
+      <img loading="lazy" alt="" src="spotlight-01.png">
+      <strong>01 · Load five sample references</strong>
+    </a>
+    <a href="spotlight-02.png">
+      <img loading="lazy" alt="" src="spotlight-02.png">
+      <strong>02 · Scan the examples</strong>
+    </a>
+    <a href="spotlight-03.png">
+      <img loading="lazy" alt="" src="spotlight-03.png">
+      <strong>03 · Switch to the comparison table</strong>
+    </a>
+    <a href="spotlight-04.png">
+      <img loading="lazy" alt="" src="spotlight-04.png">
+      <strong>04 · Select the filtered edits</strong>
+    </a>
+    <a href="spotlight-05.png">
+      <img loading="lazy" alt="" src="spotlight-05.png">
+      <strong>05 · Review the batch</strong>
+    </a>
+    <a href="spotlight-06.png">
+      <img loading="lazy" alt="" src="spotlight-06.png">
+      <strong>06 · Approve two edits in one reference</strong>
+    </a>
+    <a href="spotlight-07.png">
+      <img loading="lazy" alt="" src="spotlight-07.png">
+      <strong>07 · Inspect one reference in Focus view</strong>
+    </a>
+    <a href="spotlight-08.png">
+      <img loading="lazy" alt="" src="spotlight-08.png">
+      <strong>08 · Compare the corrected text</strong>
+    </a>
+    <a href="spotlight-09.png">
+      <img loading="lazy" alt="" src="spotlight-09.png">
+      <strong>09 · Download a separate copy</strong>
+    </a>
+    <a href="spotlight-10.png">
+      <img loading="lazy" alt="" src="spotlight-10.png">
+      <strong>10 · Rescan the download</strong>
+    </a>
+    <a href="spotlight-11.png">
+      <img loading="lazy" alt="" src="spotlight-11.png">
+      <strong>11 · Finish the tutorial</strong>
+    </a>
+  </section>
+  <h2>First run on Windows</h2>
+  <p>These screens show a clean installation of revision 806d9cf, before the spotlight and quick launch buttons were added. This example uses both GROBID engines and includes optional Word setup. For a simpler first run, choose Browser workspace and RefLint Local.</p>
+  <section>
+    <a href="01-welcome.png">
+      <img loading="lazy" alt="" src="01-welcome.png">
+      <strong>01 · Check the detected system</strong>
+    </a>
+    <a href="02-local-sign-in.png">
+      <img loading="lazy" alt="" src="02-local-sign-in.png">
+      <strong>02 · Create a local account</strong>
+    </a>
+    <a href="03-workspace.png">
+      <img loading="lazy" alt="" src="03-workspace.png">
+      <strong>03 · Choose where to review</strong>
+    </a>
+    <a href="04-parser.png">
+      <img loading="lazy" alt="" src="04-parser.png">
+      <strong>04 · Continue with both workspaces</strong>
+    </a>
+    <a href="05-docker.png">
+      <img loading="lazy" alt="" src="05-docker.png">
+      <strong>05 · Choose both GROBID engines</strong>
+    </a>
+    <a href="06-services-stopped.png">
+      <img loading="lazy" alt="" src="06-services-stopped.png">
+      <strong>06 · Start Docker and check the connection</strong>
+    </a>
+    <a href="07-connected.png">
+      <img loading="lazy" alt="" src="07-connected.png">
+      <strong>07 · Confirm both engines are ready</strong>
+    </a>
+    <a href="08-word-connection.png">
+      <img loading="lazy" alt="" src="08-word-connection.png">
+      <strong>08 · Set up a local certificate for Word</strong>
+    </a>
+    <a href="09-word-health.png">
+      <img loading="lazy" alt="" src="09-word-health.png">
+      <strong>09 · Check the Word service response</strong>
+    </a>
+    <a href="10-word-sidebar.png">
+      <img loading="lazy" alt="" src="10-word-sidebar.png">
+      <strong>10 · Follow the sidebar installation instructions</strong>
+    </a>
+    <a href="11-ready.png">
+      <img loading="lazy" alt="" src="11-ready.png">
+      <strong>11 · Start the tutorial from setup</strong>
+    </a>
+  </section>
+  <h2>Review a sample batch</h2>
+  <p>The earlier tutorial leaves the workspace visible. Follow one sample reference from the first scan through the downloaded copy.</p>
+  <section>
+    <a href="12-example.png">
+      <img loading="lazy" alt="" src="12-example.png">
+      <strong>12 · Load the examples</strong>
+    </a>
+    <a href="13-scan.png">
+      <img loading="lazy" alt="" src="13-scan.png">
+      <strong>13 · Run the scan</strong>
+    </a>
+    <a href="14-table-view.png">
+      <img loading="lazy" alt="" src="14-table-view.png">
+      <strong>14 · Open the results table</strong>
+    </a>
+    <a href="15-pick-filtered.png">
+      <img loading="lazy" alt="" src="15-pick-filtered.png">
+      <strong>15 · Select the filtered edits</strong>
+    </a>
+    <a href="16-confirm-picks.png">
+      <img loading="lazy" alt="" src="16-confirm-picks.png">
+      <strong>16 · Review the selection</strong>
+    </a>
+    <a href="17-approve-picks.png">
+      <img loading="lazy" alt="" src="17-approve-picks.png">
+      <strong>17 · Confirm the two corrections</strong>
+    </a>
+    <a href="18-focus-view.png">
+      <img loading="lazy" alt="" src="18-focus-view.png">
+      <strong>18 · Switch to Focus view</strong>
+    </a>
+    <a href="19-preview.png">
+      <img loading="lazy" alt="" src="19-preview.png">
+      <strong>19 · Check the corrected preview</strong>
+    </a>
+    <a href="20-download.png">
+      <img loading="lazy" alt="" src="20-download.png">
+      <strong>20 · Download the text</strong>
+    </a>
+    <a href="21-rescanned.png">
+      <img loading="lazy" alt="" src="21-rescanned.png">
+      <strong>21 · Open the downloaded copy for review</strong>
+    </a>
+    <a href="22-tutorial-finish.png">
+      <img loading="lazy" alt="" src="22-tutorial-finish.png">
+      <strong>22 · Check the rescan and finish</strong>
+    </a>
+  </section>
+  <h2>Resume a review</h2>
+  <p>Sign in at the same address in the same browser profile. Scan the original again with the same settings to recover your selections.</p>
+  <section>
+    <a href="23-sign-in.png">
+      <img loading="lazy" alt="" src="23-sign-in.png">
+      <strong>23 · Sign in locally</strong>
+    </a>
+    <a href="24-last-save.png">
+      <img loading="lazy" alt="" src="24-last-save.png">
+      <strong>24 · Check the last save</strong>
+    </a>
+    <a href="25-resume.png">
+      <img loading="lazy" alt="" src="25-resume.png">
+      <strong>25 · Choose Resume saved review</strong>
+    </a>
+    <a href="26-recovered.png">
+      <img loading="lazy" alt="" src="26-recovered.png">
+      <strong>26 · Check the restored selections</strong>
+    </a>
+  </section>
+  <h2>Other inputs and DOCX export</h2>
+  <p>Try a different parser or import a bibliography. The final three screens show a Word document reviewed in the browser, with three changes applied to a separate copy.</p>
+  <section>
+    <a href="27-deep-input.png">
+      <img loading="lazy" alt="" src="27-deep-input.png">
+      <strong>27 · Choose GROBID deep learning</strong>
+    </a>
+    <a href="28-deep-results.png">
+      <img loading="lazy" alt="" src="28-deep-results.png">
+      <strong>28 · Review the deep learning results</strong>
+    </a>
+    <a href="29-bibtex.png">
+      <img loading="lazy" alt="" src="29-bibtex.png">
+      <strong>29 · Inspect an imported BibTeX reference</strong>
+    </a>
+    <a href="30-docx.png">
+      <img loading="lazy" alt="" src="30-docx.png">
+      <strong>30 · Check three proposed DOCX edits</strong>
+    </a>
+    <a href="31-corrected-docx.png">
+      <img loading="lazy" alt="" src="31-corrected-docx.png">
+      <strong>31 · Download the corrected Word copy</strong>
+    </a>
+    <a href="32-final.png">
+      <img loading="lazy" alt="" src="32-final.png">
+      <strong>32 · Verify the copy has no remaining suggestions</strong>
+    </a>
+  </section>
+</body>
+</html>
