@@ -98,7 +98,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='python -m reflint', description=__doc__)
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('demo', help='try three synthetic references offline')
-    commands.add_parser('web', help='serve the local browser workspace on port 8767')
+    web = commands.add_parser('web', help='serve the local browser workspace')
+    web.add_argument('--port', type=int, default=8767, help='local port (8767 by default, 0 for a free port)')
+    web.add_argument('--no-ml', action='store_true', help='skip the optional type classifier')
     scan = commands.add_parser('check', help='review a file without writing changes')
     scan.add_argument('file', type=Path, help='TXT with one reference per line or DOCX with References')
     scan.add_argument('--engine', choices=('local', 'crf', 'deep'), default='local')
@@ -116,8 +118,11 @@ def main(argv=None):
             argv = start()
         args = parser.parse_args(argv)
         if args.command == 'web':
-            print('Visit http://127.0.0.1:8767 in your browser. Press Ctrl+C to stop.', flush=True)
-            addin_api.main(['--web', '--port', '8767'])
+            print('Open the address printed below in your browser. Press Ctrl+C to stop.', flush=True)
+            options = ['--web', '--port', str(args.port)]
+            if args.no_ml:
+                options.append('--no-ml')
+            addin_api.main(options)
         else:
             if args.search_titles and not args.online:
                 parser.error('--search-titles also requires --online')

@@ -2,6 +2,7 @@
 import argparse
 import json
 import logging
+import socket
 import sqlite3
 import ssl
 import os
@@ -344,6 +345,16 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+class WorkspaceServer(ThreadingHTTPServer):
+    # Windows can otherwise deliver requests to an older workspace on the same port.
+    allow_reuse_address = os.name != 'nt'
+
+    def server_bind(self):
+        if os.name == 'nt':
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cert', type=Path)
@@ -361,7 +372,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.web:
         args.host, args.no_tls = '127.0.0.1', True
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    if not 0 <= args.port <= 65535:
+        parser.error('Choose a port from 0 to 65535.')
+    try:
+        server = WorkspaceServer((args.host, args.port), Handler)
+    except OSError as exc:
+        parser.error(f'Cannot start on {args.host}:{args.port}. Check for a running server '
+                     f'or choose another port with --port. {exc}')
     server.web = args.web
     server.word_origins = {value.strip() for value in os.environ.get('REFLINT_WORD_ORIGINS', '').split(',')
                            if value.strip().startswith('https://')}
@@ -376,8 +393,9 @@ def main(argv=None):
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     server.doi_titles = load_doi_titles(args.doi_cache)
     server.doi_cache = args.doi_cache
-    print(f'RefLint: {scheme}://{args.host}:{args.port}', flush=True)
-    server.serve_forever()
+    print(f'RefLint: {scheme}://{args.host}:{server.server_port}', flush=True)
+    with server:
+        server.serve_forever()
 
 
 if __name__ == '__main__':
