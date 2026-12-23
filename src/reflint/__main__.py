@@ -8,6 +8,7 @@ from pathlib import Path
 from . import addin_api
 from .documents.document import MAX_FILE, process
 from .pipeline import review
+from .startup import platform_name
 
 
 DEMO = [
@@ -18,7 +19,10 @@ DEMO = [
 
 
 def start():
-    print('Welcome to RefLint | IJVSS reference review')
+    system = platform_name()
+    print(f'Welcome to RefLint for {system} | IJVSS reference review')
+    print('Use a path like ' + {'Windows': r'C:\Users\Ada\Documents\paper.docx',
+          'macOS': '/Users/ada/Documents/paper.docx'}.get(system, '/home/ada/paper.docx'))
     print('1  Try three examples offline\n2  Check a TXT or DOCX offline\n3  Open the web workspace')
     print('Press Ctrl+C to exit. Scans never rewrite your file.')
     while True:
@@ -98,8 +102,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='python -m reflint', description=__doc__)
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('demo', help='try three synthetic references offline')
+    commands.add_parser('guide', help='open the guided terminal menu')
     web = commands.add_parser('web', help='serve the local browser workspace')
-    web.add_argument('--port', type=int, default=8767, help='local port (8767 by default, 0 for a free port)')
+    web.add_argument('--port', type=int, help='local port (tries 8767 by default, 0 for a free port)')
+    web.add_argument('--no-browser', action='store_true', help='print the address without opening a tab')
     web.add_argument('--no-ml', action='store_true', help='skip the optional type classifier')
     scan = commands.add_parser('check', help='review a file without writing changes')
     scan.add_argument('file', type=Path, help='TXT with one reference per line or DOCX with References')
@@ -115,14 +121,16 @@ def main(argv=None):
             if not sys.stdin.isatty():
                 parser.print_help()
                 return 0
+            argv = ['web']
+        if list(argv) == ['guide']:
             argv = start()
         args = parser.parse_args(argv)
         if args.command == 'web':
-            print('Open the address printed below in your browser. Press Ctrl+C to stop.', flush=True)
-            options = ['--web', '--port', str(args.port)]
+            print(f'RefLint for {platform_name()} | Keep this window open. Press Ctrl+C to stop.', flush=True)
+            options = ['--web', '--port', str(8767 if args.port is None else args.port)]
             if args.no_ml:
                 options.append('--no-ml')
-            addin_api.main(options)
+            addin_api.main(options, launch=not args.no_browser, fallback_port=args.port is None)
         else:
             if args.search_titles and not args.online:
                 parser.error('--search-titles also requires --online')

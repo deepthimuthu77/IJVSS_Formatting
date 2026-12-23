@@ -16,6 +16,7 @@ from .verification.crossref_verify import clean_doi
 from .research.train_logistic import metadata_tokens
 from .verification.proposals import propose
 from .pipeline import review
+from .startup import open_workspace
 from .documents.approval import receipt
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
@@ -355,7 +356,7 @@ class WorkspaceServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def main(argv=None):
+def main(argv=None, *, launch=False, fallback_port=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cert', type=Path)
     parser.add_argument('--key', type=Path)
@@ -375,7 +376,12 @@ def main(argv=None):
     if not 0 <= args.port <= 65535:
         parser.error('Choose a port from 0 to 65535.')
     try:
-        server = WorkspaceServer((args.host, args.port), Handler)
+        try:
+            server = WorkspaceServer((args.host, args.port), Handler)
+        except OSError:
+            if not (args.web and fallback_port and args.port):
+                raise
+            server = WorkspaceServer((args.host, 0), Handler)
     except OSError as exc:
         parser.error(f'Cannot start on {args.host}:{args.port}. Check for a running server '
                      f'or choose another port with --port. {exc}')
@@ -393,8 +399,11 @@ def main(argv=None):
     server.reference_type_fallback = None if args.no_ml else load_fallback(args.model)
     server.doi_titles = load_doi_titles(args.doi_cache)
     server.doi_cache = args.doi_cache
-    print(f'RefLint: {scheme}://{args.host}:{server.server_port}', flush=True)
+    address = f'{scheme}://{args.host}:{server.server_port}'
+    print(f'RefLint: {address}', flush=True)
     with server:
+        if args.web and launch:
+            open_workspace(address)
         server.serve_forever()
 
 

@@ -27,10 +27,29 @@ The built-in parser runs locally. Crossref lookups and both GROBID engines are o
 
 ## Quickstart
 
-Choose [Windows](#windows), [Linux](#linux), [macOS](#macos) or
-[another Unix system](#other-unix-systems). The browser workspace and CLI run
-from the source checkout. You can try both without Word, Docker, Node.js or an
-API key.
+**Start with the browser.** You need Python 3.11 and an internet connection
+for the first installation. Word, Docker, Node.js and API keys are optional.
+
+1. [Download the ZIP](https://github.com/deepthimuthu77/RefLint--IJVSS_Formatting/archive/refs/heads/main.zip)
+   and extract it to a writable folder. Open the folder containing `start.py`.
+2. Start RefLint using the instructions for your computer below.
+3. Keep the terminal open. On the first run, RefLint creates `.venv` in that
+   folder and installs [the required Python packages](requirements.txt).
+   Your browser opens automatically. If it stays closed, open the address printed
+   in the terminal. Press Ctrl+C there to stop RefLint.
+
+| Computer | Start RefLint |
+| --- | --- |
+| [Windows](#windows) | Double-click **Start RefLint.cmd** or run `py -3.11 start.py` in PowerShell. |
+| [macOS](#macos) | Double-click **Start RefLint.command**. If the file lacks execute permission, open Terminal in the folder and run `sh "Start RefLint.command"`. |
+| [Linux](#linux) or [other Unix systems](#other-unix-systems) | Open a terminal in that folder and run `sh "Start RefLint.command"`. |
+
+Use the same launcher next time. For a terminal-only walkthrough, run
+`python3 start.py guide` on Unix-like systems or `py -3.11 start.py guide`
+on Windows. For a server without automatic browser launch, use `start.py web --no-browser`
+with the same Python command.
+
+## Manual installation
 
 Use **Git and Python 3.11** for the tested setup. Install any missing tools
 before cloning the repository.
@@ -43,7 +62,8 @@ before cloning the repository.
 | macOS with Homebrew | `brew install git python@3.11` with [Python 3.11](https://formulae.brew.sh/formula/python@3.11) |
 | Other Unix systems | Use your package manager for Git and Python 3.11 with [venv and pip](https://docs.python.org/3.11/library/venv.html). |
 
-If you already have this repository, open its root directory and skip the clone step.
+If you already have this repository or the extracted ZIP, open its root directory
+and skip the clone step.
 
 ~~~sh
 git clone https://github.com/deepthimuthu77/RefLint--IJVSS_Formatting.git
@@ -192,7 +212,8 @@ progress. It neither accepts edits nor resolves factual questions.
 
 ## Command line
 
-Run `python -m reflint` in an interactive terminal for the guided menu.
+Run `python -m reflint` in an interactive terminal to open the browser or
+`python -m reflint guide` for the guided CLI menu.
 Use the subcommands directly for scripts and repeatable checks.
 
 ~~~sh
