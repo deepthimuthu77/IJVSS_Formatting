@@ -13,6 +13,7 @@ from .collect_corpus import fetch_page, json_rows
 from ..verification.crossref_verify import normal
 from .evaluate_manuscripts import DOI_PATTERN, clean_doi, evidence, metrics
 from .train_logistic import metadata_tokens
+from ..classifier import load_model
 
 BASE = 'https://yanthrika.com/eja/index.php/ijvss'
 ISSUES = (142, 156, 112, 113, 90, 4)
@@ -251,14 +252,12 @@ def blocked_pilot_titles(corpus, reserved):
 
 
 def compare(directory, models):
-    import joblib
-
     holdout = [dict(expected=r['reference_type'], **r)
                for r in json_rows(directory / 'training.jsonl') if r['split'] == 'test']
     texts = [r['text'] + ' ' + metadata_tokens(r['text']) for r in holdout]
     report = {}
     for path in models:
-        artifact = joblib.load(path)
+        artifact = load_model(path)
         prediction = artifact['classifier'].predict(artifact['features'].transform(texts))
         report[path.parent.name] = metrics(holdout, prediction)
         paper_ids = {row.get('paper_id') for row in holdout}

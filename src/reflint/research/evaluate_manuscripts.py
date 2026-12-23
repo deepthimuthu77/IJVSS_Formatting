@@ -12,6 +12,7 @@ from ..formatting.check import entries
 from ..verification.crossref_verify import clean_doi, normal, normalize_reference_text, work_year
 from ..parsing.reference_parser import parse_reference
 from .train_logistic import metadata_tokens
+from ..classifier import load_model
 
 
 DOI_PATTERN = re.compile(r'10\.\d{4,9}/\S+', re.I)
@@ -104,8 +105,6 @@ def metrics(rows, predictions):
 
 
 def evaluate(directory, cache, models):
-    import joblib
-
     uri = cache.resolve().as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as connection:
         payloads = connection.execute("SELECT key, response FROM crossref_cache WHERE key LIKE 'doi:%'")
@@ -124,7 +123,7 @@ def evaluate(directory, cache, models):
     inputs = [row['original_reference'] + ' ' + metadata_tokens(row['original_reference']) for row in rows]
     predictions = {'rules': [row['parser_prediction'] for row in rows]}
     for path in models:
-        artifact = joblib.load(path)
+        artifact = load_model(path)
         matrix = artifact['features'].transform(inputs)
         estimates = artifact['classifier'].predict_proba(matrix)
         classes = artifact['classifier'].classes_

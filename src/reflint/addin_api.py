@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .classifier import DEFAULT_MODEL, load_model
 from .formatting.operations import inspect_text
 from .verification.crossref_verify import clean_doi
 from .research.train_logistic import metadata_tokens
@@ -22,7 +23,6 @@ from .parsing.grobid import available
 from .documents.approval import receipt
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
-DEFAULT_MODEL = ASSETS.parent / 'data/reference_type_logistic.joblib'
 DEFAULT_DOI_CACHE = ASSETS.parent / 'data/crossref_cache.sqlite3'
 MAX_BODY = 2_000_000
 MIN_MODEL_SCORE = 0.75
@@ -48,9 +48,7 @@ class ReferenceTypeFallback:
 
 def load_fallback(model_path):
     try:
-        import joblib
-
-        fallback = ReferenceTypeFallback(joblib.load(model_path))
+        fallback = ReferenceTypeFallback(load_model(model_path))
         # Catch incompatible or incomplete artifacts before accepting scans.
         list(fallback.suggest(['A. Rao. 2024. Example reference, Example Journal, 1, 1-5.']))
         return fallback
@@ -374,7 +372,7 @@ def main(argv=None, *, launch=False, fallback_port=False):
     parser.add_argument('--no-tls', action='store_true', help='Run plain HTTP behind a managed HTTPS proxy')
     parser.add_argument('--web', action='store_true', help='Open the local browser workflow on loopback')
     parser.add_argument('--model', type=Path, default=DEFAULT_MODEL,
-                        help='Trusted 10,000-work reference-type model artifact')
+                        help='RefLint .npz classifier or trusted, version-matched .joblib file')
     parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
     parser.add_argument('--doi-cache', type=Path,
                         default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),

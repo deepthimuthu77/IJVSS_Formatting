@@ -325,6 +325,23 @@ python -m reflint check references.txt --online --search-titles
 A missing Crossref record alone cannot establish that a DOI is wrong. Publication
 notices depend on provider coverage, so a scan without alerts cannot rule out retraction.
 
+### Optional reference-type classifier
+
+The browser and Word sidebar can suggest a publication type when the rules
+leave it uncertain. For example, a score of 0.82 can suggest a journal
+reference. Below 0.75 the classifier makes no suggestion. A suggestion alone
+never authorizes an edit.
+
+The [bundled classifier](data/reference_type_logistic.npz) stores the vocabulary
+and learned weights as data. RefLint builds the classifier with your installed
+scikit-learn, avoiding [version-dependent model loading](https://scikit-learn.org/stable/model_persistence.html).
+Python 3.11 still works. No separate model download or Docker setup is needed.
+
+After starting RefLint, open `/health` at the address printed in the terminal
+(usually [localhost:8767/health](http://localhost:8767/health)). Look for
+`"ml_fallback_enabled": true`. To run without suggestions, use
+`python -m reflint web --no-ml`. This leaves the parser and rule checks available.
+
 ### GROBID
 
 Start Docker with Compose and choose a service. The first run downloads the
@@ -427,7 +444,7 @@ records after 24 hours. Offline checks can use cached DOI titles.
 | --- | --- |
 | `No module named reflint` | Run from the repository root with the virtual environment active and `PYTHONPATH` set to `src`. |
 | The browser shows an older version | Stop the previous server and restart on the same address to retain access to your local account. |
-| Classifier version warning | Start with `python -m reflint web --no-ml`. The optional reference-type classifier is independent of GROBID. Load only trusted model files. |
+| Classifier unavailable or an old version warning persists | Stop the previous server. Check that `data/reference_type_logistic.npz` is present, run `python -m pip install -r requirements.txt` in the active environment and restart. Use only trusted legacy `.joblib` models with the exact scikit-learn version that created them. |
 | GROBID unavailable | Run `docker compose ps` and check the service URL, or choose **RefLint · Local** and rescan. |
 | The source changed after scanning | Rescan the current file before approving or exporting edits. |
 
