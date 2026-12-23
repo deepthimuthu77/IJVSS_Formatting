@@ -185,6 +185,8 @@ function renderTable(rows) {
     if (ref.similar) decisions.append(element('small', 'Similar · Ref. ' + ref.similar.next, 'attention'));
     if (ref.repeat) decisions.append(element('small', ref.repeat.reason + ' · Ref. ' + ref.repeat.next, 'attention'));
     const approved = editable(ref).length - ops.length;
+    const route = reviewRoute(ref);
+    if (route) decisions.append(element('small', route === 'editorial' ? 'Editorial' : 'Verify only', 'attention'));
     if (approved) decisions.append(element('small', approved + ' approved', 'ok'));
     if (ref.protected || ref.extractionFailed || ref.extraction?.extraction_error) {
       decisions.append(element('small', ref.protected ? 'Protected' : 'Incomplete', 'attention'));

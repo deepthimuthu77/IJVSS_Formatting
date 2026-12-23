@@ -75,7 +75,16 @@ function flagRepeats(refs) {
   }
 }
 
+function reviewRoute(ref) {
+  if (!matchesFilter(ref, 'manual')) return null;
+  const box = ref.extraction?.glassbox;
+  if (ref.citationIssue || ref.repeat || ref.similar || ref.protected || ref.extractionFailed ||
+      ref.extraction?.extraction_error || box?.operations?.some(op => op.manual_only)) return 'editorial';
+  return box?.review_route === 'verify-only' ? 'verify-only' : 'editorial';
+}
+
 function matchesFilter(ref, category) {
+  if (category === 'editorial' || category === 'verify-only') return reviewRoute(ref) === category;
   if (category.startsWith('doi-')) return ref.extraction?.glassbox?.doi_check === category.slice(4);
   if (category === 'notices') return Boolean(ref.extraction?.publication?.notices.length);
   if (category === 'candidates') return Boolean(ref.extraction?.candidates?.length);

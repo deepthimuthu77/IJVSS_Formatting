@@ -243,6 +243,9 @@ def glassbox(text, row, findings, edits, work=None):
                   original=text[start:end] if start is not None else None,
                   fields=list(dependencies), source='IJVSS + field checks',
                   confidence='high' if action in ('auto', 'preview') else 'unrated')
+        if rule == 'REFERENCE_REVIEW' and message in (
+                'Review journal and volume manually', 'Review source type or year'):
+            op['evidence_only'] = True
         if action == 'auto':
             op['edit'] = edits[start]
             before, after = op['edit']['before'], op['edit']['after']

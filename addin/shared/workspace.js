@@ -85,7 +85,8 @@ function renderSummary() {
   byId('reviewed-meter').max = lastScan.references.length;
   byId('reviewed-meter').value = reviewed;
   byId('reviewed-count').textContent = reviewed + ' of ' + lastScan.references.length + ' reviewed';
-  for (const [key, label] of [['all', 'All'], ['manual', 'Needs review'], ['formatting', 'Formatting'],
+  for (const [key, label] of [['all', 'All'], ['manual', 'Needs review'],
+    ['editorial', 'Editorial'], ['verify-only', 'Verify only'], ['formatting', 'Formatting'],
     ['verification', 'Verification'], ['changes', 'Changes'], ['done', 'Reviewed']]) {
     const count = lastScan.references.filter(ref => matchesFilter(ref, key)).length;
     const tile = control(label + ' ', () => {
@@ -160,7 +161,9 @@ function render() {
     const meta = element('span', 'Ref. ' + ref.reference_number, 'meta');
     const label = ref.done ? 'Reviewed' : ref.protected ? 'Read only' :
       ref.extractionFailed || ref.extraction?.extraction_error ? 'Incomplete' :
-      ref.citationIssue ? 'Check citation' : ref.repeat || ref.similar ? 'Possible duplicate' : box?.needs_review ? 'Needs review' : ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
+      ref.citationIssue ? 'Check citation' : ref.repeat || ref.similar ? 'Possible duplicate' :
+      reviewRoute(ref) === 'verify-only' ? 'Verify only' : box?.needs_review ? 'Editorial' :
+      ref.findings.length || box?.operations.some(o => o.change) ? 'Changes' : 'Clear';
     meta.append(element('span', label, ref.done || label === 'Clear' ? 'ok' : label === 'Changes' ? 'actionable' : 'attention'));
     select.append(meta, element('span', title, 'ref-title'));
     li.append(select);
@@ -489,6 +492,12 @@ function renderDetail(ref, index) {
   verifyHeading.id = 'verification-heading';
   verifyHeading.tabIndex = -1;
   verify.append(verifyHeading);
+  const route = reviewRoute(ref);
+  if (route === 'verify-only') {
+    verify.append(element('p', 'Verify only · Evidence is incomplete. Check the source or retry verification. This reference is still pending.', 'notice'));
+  } else if (route === 'editorial' && box.editorial_reasons?.length) {
+    verify.append(element('p', 'Editorial · ' + box.editorial_reasons.join(' · '), 'notice'));
+  }
   if (ref.citationIssue) verify.append(element('p', ref.citationIssue, 'attention'));
   if (ref.citations?.length) {
     const list = element('details');

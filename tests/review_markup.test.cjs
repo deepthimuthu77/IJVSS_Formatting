@@ -3,6 +3,27 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {readFileSync} = require('node:fs');
 
+test('verification gaps remain pending and document risks take priority', () => {
+  const ui = vm.createContext({document: {getElementById: () => ({dataset: {}, addEventListener() {}})}});
+  vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), ui);
+  const box = {review_route: 'verify-only', operations: [], needs_review: true, needs_action: true};
+  const ref = {extraction: {glassbox: box}, findings: []};
+  assert.equal(ui.matchesFilter(ref, 'manual'), true);
+  assert.equal(ui.matchesFilter(ref, 'verify-only'), true);
+  assert.equal(ui.matchesFilter(ref, 'editorial'), false);
+  assert.equal(ui.matchesFilter(ref, 'clear'), false);
+  for (const key of ['repeat', 'similar', 'citationIssue', 'protected', 'extractionFailed']) {
+    assert.equal(ui.reviewRoute({...ref, [key]: true}), 'editorial');
+  }
+  box.operations.push({manual_only: true});
+  assert.equal(ui.reviewRoute(ref), 'editorial');
+  box.operations = [];
+  delete box.review_route;
+  assert.equal(ui.reviewRoute(ref), 'editorial');
+  box.needs_review = false;
+  assert.equal(ui.reviewRoute(ref), null);
+});
+
 test('DOI filters separate retry, missing records and conflicts in both editors', () => {
   const ui = vm.createContext({document: {getElementById: () => ({dataset: {}, addEventListener() {}})}});
   vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), ui);

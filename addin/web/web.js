@@ -237,6 +237,7 @@ byId('report').onclick = () => {
     latestExport: lastScan.exportReport, citations: lastScan.citationReport,
     searchTitles: searchTitles.checked, references: lastScan.references.map(ref => ({
       number: ref.reference_number, text: ref.text, reviewed: Boolean(ref.done),
+      reviewRoute: reviewRoute(ref),
       citations: ref.citations, citationIssue: ref.citationIssue, similar: ref.similar,
       preference: ref.preference, rationale: ref.rationale, protected: ref.protected, repeat: ref.repeat, extraction: ref.extraction
     }))};

@@ -19,6 +19,7 @@ from .formatting.operations import glassbox, inspect_text
 from .verification.publication import attach_publication, comparison
 from .verification.reconcile import key, reconcile
 from .verification.review_fields import review_fields
+from .verification.routing import route_review
 from .verification.title_search import assess, query_title, search, search_warning
 
 
@@ -233,6 +234,7 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 status = 'invalid_response'
             row['lookup_error'] = status
             if status in LOOKUP_MESSAGES:
+                row['lookup_message'] = LOOKUP_MESSAGES[status]
                 row['review'] = [LOOKUP_MESSAGES[status] if r == 'DOI metadata unavailable' else r
                                  for r in row['review']]
         if index in failures:
@@ -258,4 +260,5 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                         op.pop(k, None)
                     row['glassbox']['formatting_review'] = True
         plan_reference(text, observed, links[index], row, work)
+        route_review(row)
     return rows
