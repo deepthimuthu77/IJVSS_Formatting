@@ -544,6 +544,17 @@ function renderDetail(ref, index) {
     if (task !== 'DOI metadata unavailable') verify.append(element('p', task, 'attention'));
   }
   renderFieldChecks(verify, extraction.review_fields, byId('narrow').value);
+  if (extraction.provider_authors?.length) {
+    const authors = element('details');
+    authors.append(element('summary', 'Crossref authors · ' + extraction.provider_authors.length));
+    const list = element('ol');
+    for (const author of extraction.provider_authors) {
+      list.append(element('li', [author.literal || [author.given, author.family].filter(Boolean).join(' '),
+        author.suffix].filter(Boolean).join(', ')));
+    }
+    authors.append(list);
+    verify.append(authors);
+  }
   if (extraction.search_status) verify.append(element('p', searchLabel(extraction)));
   compareLibrary(verify, ref);
   publicationEvidence(verify, ref);

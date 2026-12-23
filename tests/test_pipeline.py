@@ -18,6 +18,20 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    @patch('reflint.pipeline.lookup')
+    def test_crossref_author_evidence_keeps_full_order(self, lookup):
+        lookup.return_value = dict(WORK, author=[
+            {'given': 'Ana María', 'family': 'de la Cruz'},
+            {'name': 'Vehicle Research Group'},
+            {'given': 'Lee', 'family': 'Smith', 'suffix': 'Jr.'},
+        ])
+        row, = review([CITED], 'local', ':memory:', online=True)
+        self.assertEqual(row['provider_authors'], [
+            {'given': 'Ana María', 'family': 'de la Cruz', 'literal': '', 'suffix': ''},
+            {'given': '', 'family': '', 'literal': 'Vehicle Research Group', 'suffix': ''},
+            {'given': 'Lee', 'family': 'Smith', 'literal': '', 'suffix': 'Jr.'},
+        ])
+
     def test_complete_layout_recovers_venue_without_swallowing_numbers(self):
         from reflint.parsing.general_parser import parse
         from reflint.pipeline import combine

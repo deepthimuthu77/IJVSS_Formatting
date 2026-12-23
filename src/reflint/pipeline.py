@@ -242,6 +242,12 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             row['review'].append(failures[index])
         attach_publication(row, work, online, doi)
         row['lookup_enabled'] = online
+        if work:
+            row['provider_authors'] = [
+                {'given': author.get('given') or '', 'family': author.get('family') or '',
+                 'literal': author.get('name') or '', 'suffix': author.get('suffix') or ''}
+                for author in work.get('author', [])
+            ]
         row['review_fields'] = review_fields(text, row, work)
         _, findings, edits = inspect_text(text, observed, doi_titles, reader=row['reader'])
         row['glassbox'] = glassbox(text, row, findings, edits, work)
