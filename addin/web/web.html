@@ -6,6 +6,7 @@
 <title>RefLint · IJVSS reference review</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/shared/style.css">
+<link rel="stylesheet" href="/shared/setup.css">
 <script defer src="/shared/workspace.js"></script>
 <script defer src="/shared/client.js"></script>
 <script defer src="/shared/approvals.js"></script>
@@ -15,6 +16,7 @@
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/web/web.js"></script>
 <script defer src="/shared/onboarding.js"></script>
+<script defer src="/shared/setup.js"></script>
 </head>
 <body id="workspace" data-mode="web">
 <header><div class="wrap row"><div class="brand"><img src="/icon.svg" alt="" width="35" height="35">RefLint <span>IJVSS</span></div>
@@ -24,7 +26,8 @@
   <div id="setup">
     <h1>Review references</h1>
     <p class="lead">Check IJVSS formatting, verify publication details and download a corrected copy.
-      <button id="start-tour" class="link" aria-haspopup="dialog">Take a quick tour</button></p>
+      <button id="start-tour" class="link">Start tutorial</button>
+      <button id="open-setup" class="link" aria-haspopup="dialog">Guided setup</button></p>
     <div class="start">
       <section class="panel input" aria-label="Reference input">
         <div class="switch" role="group" aria-label="Input method">
@@ -75,6 +78,7 @@
   <option value="deep">RefLint + GROBID deep learning</option>
 </select>
 <p class="hint" id="engine-hint">Runs on this computer. No additional setup needed.</p>
+<button id="setup-engine" class="link" hidden>Set up GROBID</button>
 <h3>Verification</h3>
 <label><input id="check-body" type="checkbox" autocomplete="off">Match in-text citations locally (Word documents)</label>
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>

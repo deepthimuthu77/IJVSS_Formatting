@@ -216,6 +216,7 @@ button.onclick = async () => {
   } finally {
     running = null;
     byId('progress').hidden = true;
+    document.dispatchEvent(new Event('reflint-scan-end'));
   }
 };
 
@@ -339,5 +340,6 @@ byId('download').onclick = async () => {
     controls.forEach(node => { node.inert = false; });
     byId('download').focus();
     statusLine.textContent = previousStatus;
+    document.dispatchEvent(new Event('reflint-export-end'));
   }
 };

@@ -1,0 +1,103 @@
+#open-setup { margin-inline-start: 10px; }
+#welcome[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#welcome {
+  width: min(650px, 94vw);
+  max-width: 94vw;
+  max-height: 94vh;
+  max-height: 94dvh;
+  padding: 0;
+  border-radius: 22px;
+  background: #fff;
+  overscroll-behavior: contain;
+}
+#welcome::backdrop { background: #17224280; backdrop-filter: blur(8px); }
+#welcome > .row {
+  justify-content: space-between;
+  padding: 14px clamp(16px, 4vw, 30px);
+  background: linear-gradient(110deg, #f2f1ff, #effaf8);
+}
+#welcome .brand { font-size: 1.15rem; }
+#welcome progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 0;
+  background: var(--line);
+  accent-color: var(--brand);
+}
+#welcome progress::-webkit-progress-bar { background: var(--line); }
+#welcome progress::-webkit-progress-value { background: linear-gradient(90deg, var(--brand), #0c8875); }
+.setup-page { padding: clamp(16px, 3vw, 24px); overflow-y: auto; scrollbar-gutter: stable; }
+.setup-kicker { color: var(--brand); font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; }
+#setup-title { margin: 8px 0 14px; font-size: clamp(1.4rem, 4vw, 1.85rem); letter-spacing: -.035em; outline: none; }
+#welcome p { color: var(--soft); margin: 10px 0; }
+#welcome .setup-instruction { margin: 18px 0 8px; color: var(--ink); font-size: .95rem; }
+#welcome a { color: var(--brand); font-weight: 600; }
+#welcome .setup-choice, .setup-sample {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin: 10px 0;
+}
+#welcome .setup-choice:has(:checked) { background: #f5f4ff; border-color: var(--brand); }
+#welcome .setup-choice:has(:disabled) { background: var(--paper); color: var(--soft); cursor: default; }
+#welcome .setup-choice:hover:has(:enabled) { border-color: var(--brand); }
+#welcome .setup-choice input { width: 18px; height: 18px; margin: 3px 0 0; flex-shrink: 0; }
+#welcome .setup-choice small { font-size: .88rem; font-weight: 400; margin-top: 3px; }
+.setup-system { font-size: .88rem; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.setup-system select { width: auto; }
+.setup-sample { font: 1.1rem/1.6 Georgia, serif; background: var(--paper); }
+.setup-sample small { font: 600 .8rem/1.4 system-ui, sans-serif; margin: 0 0 6px; }
+.setup-sample del { color: #923321; background: #ffe4dd; }
+.setup-sample ins { color: #065842; background: #b8f2dd; }
+.setup-command { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: var(--paper); }
+.setup-command code { user-select: all; flex: 1; min-width: 0; font-size: .87rem; }
+.setup-command button { min-height: 34px; padding: 4px 8px; font-size: .82rem; }
+#welcome button + .link { margin-inline-start: 12px; }
+#welcome .setup-footer { border-top: 1px solid var(--line); background: #fafbff; }
+#welcome .setup-footer .primary { margin-inline-start: auto; }
+#walkthrough {
+  border: 1px solid #b3b6e9;
+  border-left: 5px solid var(--brand);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 14px;
+  padding: 14px 18px;
+  box-shadow: 0 10px 36px #22295530;
+  font-size: .92rem;
+}
+body > #walkthrough {
+  position: fixed;
+  z-index: 50;
+  inset: auto 16px 16px auto;
+  width: min(375px, calc(100vw - 32px));
+  max-height: 38dvh;
+  overflow-y: auto;
+}
+dialog #walkthrough { margin-top: 12px; box-shadow: none; }
+#walkthrough strong { color: var(--brand); }
+#walkthrough p { margin: 5px 0; }
+#walkthrough .row { justify-content: space-between; }
+#walkthrough button { min-height: 32px; padding-block: 4px; }
+.learning { padding-bottom: min(260px, 42vh); }
+.learning .tutorial-target {
+  outline: 3px solid #4438b5;
+  outline-offset: 4px;
+  scroll-margin-bottom: min(260px, 42vh);
+  box-shadow: 0 0 0 9px #796fff2b;
+}
+@media (max-height: 460px) {
+  #welcome > .row { padding-block: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #welcome[open], #setup-title, #walkthrough:not([hidden]) { animation: enter-review .17s ease-out; }
+  #welcome progress::-webkit-progress-value { transition: width .18s ease-out; }
+}
+@media (max-width: 430px) {
+  #welcome { border-radius: 14px; }
+  #welcome .setup-choice, .setup-sample { padding: 10px; }
+  .setup-system select { width: 100%; }
+  .setup-command { flex-wrap: wrap; }
+  .setup-command code { flex-basis: 100%; }
+}

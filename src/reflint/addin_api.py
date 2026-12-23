@@ -17,6 +17,7 @@ from .research.train_logistic import metadata_tokens
 from .verification.proposals import propose
 from .pipeline import review
 from .startup import open_workspace
+from .parsing.grobid import available
 from .documents.approval import receipt
 
 ASSETS = Path(__file__).resolve().parents[2] / 'addin'
@@ -213,6 +214,8 @@ class Handler(BaseHTTPRequestHandler):
                   '/word/taskpane.js': ('word/taskpane.js', 'text/javascript; charset=utf-8'),
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
                   '/shared/onboarding.js': ('shared/onboarding.js', 'text/javascript; charset=utf-8'),
+                  '/shared/setup.js': ('shared/setup.js', 'text/javascript; charset=utf-8'),
+                  '/shared/setup.css': ('shared/setup.css', 'text/css; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
                   '/shared/session.js': ('shared/session.js', 'text/javascript; charset=utf-8'),
@@ -258,7 +261,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get_content_type() != 'application/octet-stream':
                 return self.reject_request(415, 'Send a binary Word document.')
             return self.document(route)
-        if route not in ('/scan', '/proposals', '/extract', '/import'):
+        if route not in ('/scan', '/proposals', '/extract', '/import', '/setup-check'):
             return self._json(404, {'error': 'Not found'})
         if self.headers.get_content_type() != 'application/json':
             return self.reject_request(415, 'Send the scan request as JSON.')
@@ -271,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('A JSON object is required.')
             if any(type(payload.get(flag, False)) is not bool for flag in ('online', 'search_titles')):
                 raise ValueError('Verification options must be true or false.')
+            if route == '/setup-check':
+                return self._json(200, {'ready': available(payload.get('engine'))})
             if route == '/import':
                 from .library import import_library
                 return self._json(200, {'records': import_library(payload.get('format'), payload.get('content'))})

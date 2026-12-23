@@ -49,6 +49,38 @@ Use the same launcher next time. For a terminal-only walkthrough, run
 on Windows. For a server without automatic browser launch, use `start.py web --no-browser`
 with the same Python command.
 
+### Your first session
+
+**Welcome to RefLint** opens in the browser. Check the operating system shown
+on the first screen. Change it if needed, then choose **Get started**.
+
+| Platform | Recommended workspace | Recommended parsers |
+| --- | --- | --- |
+| Windows | Browser and Microsoft Word | GROBID CRF and deep learning |
+| macOS | Browser, with optional Word setup | GROBID CRF and deep learning |
+| Linux and other Unix systems | Browser | GROBID CRF and deep learning where Docker is available |
+
+1. **Choose where to review.** The browser saves a separate copy. The Word
+   sidebar can edit an open document. If you choose both, you can postpone
+   Word setup and finish it later from **Guided setup**.
+2. **Choose how RefLint reads the references.** A parser finds the authors,
+   title, year and publication details. The built-in parser works immediately.
+   Both GROBID models give you a choice between a lighter parser and a larger
+   neural model. Pick one for each scan.
+3. **Connect optional services.** For GROBID, the wizard shows how to install
+   Docker, start the models and check each connection. Choose **Use Local
+   instead** if Docker is unavailable. The Word instructions explain the
+   certificate and add-in installation separately.
+4. **Choose Start tutorial.** Follow the highlighted controls in the actual
+   workspace. Load the five sample references, scan them, approve a batch,
+   compare the preview and download the sample text. You can stop at any
+   point with **End tutorial** or Escape. Nothing downloads automatically.
+
+The browser remembers setup completion and your chosen parser for this site.
+Use **Guided setup** to change those choices or **Start tutorial** to replay
+the walkthrough. If you already have a draft or online verification enabled,
+the browser opens the tutorial in a separate tab.
+
 ## Manual installation
 
 Use **Git and Python 3.11** for the tested setup. Install any missing tools
@@ -294,7 +326,7 @@ python -m reflint.addin_api --host 127.0.0.1 --port 8765 --cert addin/certs/loca
    Trust Center Settings > Trusted Add-in Catalogs**. Enable **Show in Menu** and
    restart Word.
 4. Open **Home > Add-ins > Advanced**, select the shared folder and add **RefLint**.
-   Open a disposable manuscript copy and choose **Take a quick tour**.
+   Open a disposable manuscript copy and choose **Start tutorial**.
 
 </details>
 
@@ -337,6 +369,7 @@ you apply or clear RefLint's tracked markup.
 | Local GROBID | Reference text goes to the selected local container. |
 | Crossref lookup | Printed DOI queries go to Crossref. Title search additionally sends eligible extracted titles. Word's **Find and verify DOIs** starts a separate online lookup. |
 | Reports and sessions | JSON reports include reference text. Saved reviews can contain decisions, DOI preferences and notes. Keep both private. |
+| Setup preferences | The browser stores a completion flag and the parser selected during setup. The tutorial uses the same scan and export controls as a normal review. |
 
 Online queries and responses are cached in `data/crossref_cache.sqlite3`.
 Set `REFLINT_DOI_CACHE` to change the database path. Online lookups refresh stale

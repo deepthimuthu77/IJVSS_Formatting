@@ -1,9 +1,25 @@
 """Local GROBID citation extraction. Metadata consolidation belongs to RefLint."""
 import xml.etree.ElementTree as ET
+from http.client import HTTPConnection, HTTPException
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 PORTS = {'crf': 18070, 'deep': 18071}
+
+
+def available(engine):
+    """Probe only a configured loopback service, without sending a citation."""
+    if not isinstance(engine, str) or engine not in PORTS:
+        raise ValueError('Choose crf or deep.')
+    client = HTTPConnection('127.0.0.1', PORTS[engine], timeout=2)
+    try:
+        client.request('GET', '/api/isalive')
+        with client.getresponse() as response:
+            return response.status == 200 and response.read(32).strip() == b'true'
+    except (OSError, HTTPException):
+        return False
+    finally:
+        client.close()
 
 
 def parse_tei(raw):

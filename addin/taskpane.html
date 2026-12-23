@@ -6,6 +6,7 @@
 <title>RefLint · IJVSS reference review</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/shared/style.css">
+<link rel="stylesheet" href="/shared/setup.css">
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="/config.js"></script>
 <script defer src="/word/review.js"></script>
@@ -18,6 +19,7 @@
 <script defer src="/shared/interaction.js"></script>
 <script defer src="/word/taskpane.js"></script>
 <script defer src="/shared/onboarding.js"></script>
+<script defer src="/shared/setup.js"></script>
 </head>
 <body class="word">
 <main>
@@ -25,10 +27,11 @@
     <span id="mode" class="badge">Offline</span></div>
   <h1>Reference review</h1>
   <p class="hint intro">Use a References heading and one citation per paragraph. Scan first, then choose which changes to apply.</p>
-  <button id="start-tour" class="link" aria-haspopup="dialog">Take a quick tour</button>
+  <button id="start-tour" class="link">Start tutorial</button>
   <div class="scan-row">
   <details class="panel controls" id="settings">
     <summary>Scan settings</summary>
+    <button id="open-setup" class="link" aria-haspopup="dialog">Guided setup</button>
     <label for="engine" class="label">Reference parser</label>
 <select id="engine">
   <option value="local">RefLint · Local</option>
@@ -36,6 +39,7 @@
   <option value="deep">RefLint + GROBID deep learning</option>
 </select>
 <p class="hint">Local works out of the box. GROBID needs a running service. CRF uses less memory.</p>
+<button id="setup-engine" class="link" hidden>Set up GROBID</button>
 <label><input id="check-body" type="checkbox" autocomplete="off">Match in-text citations locally (Word documents)</label>
 <label id="online-option"><input id="online" type="checkbox" autocomplete="off" aria-controls="search-option">Verify printed DOIs with Crossref</label>
 <label id="search-option" hidden><input id="search-titles" type="checkbox" autocomplete="off">Also search by title for missing DOIs</label>

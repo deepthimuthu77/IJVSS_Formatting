@@ -182,6 +182,28 @@ class LocalWebTests(TestCase):
         self.assertEqual(response.status, 400)
         self.assertIn('Italics', json.load(response)['error'])
 
+    def test_setup_checks_only_known_engines(self):
+        from unittest.mock import patch
+        with patch('reflint.parsing.grobid.HTTPConnection') as connect:
+            service = connect.return_value
+            response = service.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'true'
+            def probe(engine):
+                self.client.request('POST', '/setup-check', json.dumps({'engine': engine}),
+                                    {'Content-Type': 'application/json'})
+                return self.client.getresponse()
+
+            self.assertEqual(probe('https://example.org').status, 400)
+            connect.assert_not_called()
+            self.assertTrue(json.load(probe('deep'))['ready'])
+            connect.assert_called_once_with('127.0.0.1', 18071, timeout=2)
+            service.request.assert_called_once_with('GET', '/api/isalive')
+            response.status = 302
+            self.assertFalse(json.load(probe('crf'))['ready'])
+            service.request.side_effect = TimeoutError
+            self.assertFalse(json.load(probe('crf'))['ready'])
+
     def test_http_request_contract_and_recovery(self):
         for route, body, mime, extra, status in [
             ('/scan', b'{}', 'octet-stream', {}, 415),

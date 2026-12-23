@@ -5,7 +5,7 @@ const {execFileSync} = require('node:child_process');
 const {chromium} = require('playwright-core');
 const url = 'http://127.0.0.1:' + Number(process.env.REFLINT_TEST_PORT || 8767);
 
-async function open(t, width) {
+async function open(t, width, firstRun = false) {
   const browser = await chromium.launch({channel: 'chrome', headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width, height: 800}});
@@ -14,6 +14,9 @@ async function open(t, width) {
   page.on('pageerror', e => errors.push(e.message));
   t.after(() => assert.deepEqual(errors, []));
   await page.addInitScript({path: require.resolve('axe-core/axe.min.js')});
+  if (!firstRun) await page.addInitScript(() => {
+    for (const mode of ['web', 'word']) localStorage.setItem('reflint.setup.v1.' + mode, 'done');
+  });
   return page;
 }
 
@@ -25,6 +28,114 @@ async function check(page) {
   assert.deepEqual(violations, []);
 }
 
+test('first launch guides the real scan, batch approval, download and rescan', async t => {
+  const page = await open(t, 360, true);
+  const requests = [];
+  page.on('request', req => { if (req.method() === 'POST') requests.push([req.url(), req.postDataJSON()]); });
+  await page.goto(url);
+  const wizard = page.locator('#welcome');
+  const next = wizard.locator('.primary');
+  assert.match(await wizard.innerText(), /Welcome to RefLint/);
+  await check(page);
+  await next.click();
+  await wizard.locator('[value=web]').check();
+  await next.click();
+  await check(page);
+  await wizard.locator('[value=local]').check();
+  await next.click();
+  await next.click();
+  assert.equal(await page.isVisible('#welcome'), false);
+  assert.equal(requests.length, 0);
+  assert.equal(await page.inputValue('#text'), '');
+  for (const id of ['example', 'scan', 'table-view', 'pick-filtered', 'confirm-picks',
+                    'approve-picks', 'focus-view']) {
+    await page.click('#' + id + '.tutorial-target');
+  }
+  await page.waitForSelector('#preview.tutorial-target');
+  assert.match(await page.innerText('#preview'), /2024\. Road.*23\./);
+  await page.click('#walkthrough .primary');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download.tutorial-target')]);
+  assert.match(download.suggestedFilename(), /reviewed\.txt/);
+  await page.click('#inspect-copy.tutorial-target');
+  await page.click('#walkthrough .primary');
+  assert.equal(await page.isVisible('#walkthrough'), false);
+  assert.deepEqual(requests.map(([link]) => link.slice(url.length)), ['/scan', '/extract', '/scan', '/extract']);
+  for (const [, body] of requests.filter(([link]) => link.endsWith('/extract'))) {
+    assert.equal(body.online, false);
+    assert.equal(body.engine, 'local');
+    assert.equal(body.texts.length, 5);
+  }
+  await page.reload();
+  assert.equal(await page.isVisible('#welcome'), false);
+  await page.click('#open-setup');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.isVisible('#welcome'), false);
+});
+
+test('guided setup checks both services and lets the user choose which to scan with', async t => {
+  const page = await open(t, 1200, true);
+  let ready = false;
+  const calls = [];
+  await page.route('**/setup-check', route => {
+    const name = route.request().postDataJSON().engine;
+    calls.push(name);
+    return route.fulfill({json: {ready: name === 'crf' || ready}});
+  });
+  await page.goto(url);
+  const wizard = page.locator('#welcome');
+  const next = wizard.locator('.primary');
+  await wizard.locator('select').selectOption('Linux');
+  await next.click();
+  assert.ok(await wizard.locator('[value=word]').isDisabled());
+  assert.ok(await wizard.locator('[value=web]').isChecked());
+  assert.match(await wizard.locator('label:has(:checked)').innerText(), /Recommended/);
+  await next.click();
+  assert.ok(await wizard.locator('[value=both]').isChecked());
+  await next.click();
+  assert.match(await wizard.innerText(), /docker compose up -d crf deep/);
+  await wizard.getByRole('button', {name: 'Check connection'}).click();
+  await wizard.getByText(/not ready/).waitFor();
+  assert.ok(await next.isDisabled());
+  ready = true;
+  await wizard.getByRole('button', {name: 'Check connection'}).click();
+  await wizard.locator('[value=deep]').check();
+  await next.click();
+  await wizard.getByText('Skip tutorial').click();
+  assert.equal(await page.inputValue('#engine'), 'deep');
+  assert.deepEqual(calls.sort(), ['crf','crf','deep','deep']);
+  await page.click('#setup-engine');
+  await next.click();
+  await wizard.getByText('Use Local instead').click();
+  await next.click();
+  assert.equal(await page.inputValue('#engine'), 'local');
+});
+
+test('Word setup offers platform-specific steps and can be postponed safely', async t => {
+  const page = await open(t, 900, true);
+  await page.goto(url);
+  const wizard = page.locator('#welcome');
+  const next = wizard.locator('.primary');
+  for (const platform of ['macOS', 'Windows']) {
+    await wizard.locator('select').selectOption(platform);
+    await next.click();
+    assert.equal(await wizard.locator('input:checked').inputValue(), platform === 'Windows' ? 'both' : 'web');
+    assert.match(await wizard.locator('label:has(:checked)').innerText(), /Recommended/);
+    await wizard.locator(platform === 'macOS' ? '[value=both]' : '[value=word]').check();
+    await next.click();
+    assert.ok(await wizard.locator('[value=both]').isChecked());
+    assert.match(await wizard.locator('label:has(:checked)').innerText(), /Recommended/);
+    await wizard.locator('[value=local]').check();
+    await next.click();
+    assert.match(await wizard.innerText(), /mkcert -install/);
+    await next.click();
+    assert.match(await wizard.innerText(), platform === 'macOS' ? /com.microsoft.Word/ : /Trusted Add-in Catalogs/);
+    await wizard.getByRole('button', {name: 'Set up Word later'}).click();
+    assert.match(await wizard.innerText(), /finish the Word connection/);
+    await wizard.getByText('Skip tutorial').click();
+    await page.click('#open-setup');
+  }
+});
+
 test('tour supports keyboard navigation, preserves input and never scans automatically', async t => {
   const page = await open(t, 320);
   await page.goto(url);
@@ -32,19 +143,13 @@ test('tour supports keyboard navigation, preserves input and never scans automat
   await check(page);
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'start-tour');
-  const next = page.getByRole('button', {name: 'Next', exact: true});
-  await page.click('#start-tour');
-  await next.click();
-  await page.getByRole('button', {name: 'Back', exact: true}).click();
-  for (let i = 0; i < 3; i++) await next.click();
-  await page.getByText('Load example').click();
-  assert.equal((await page.inputValue('#text')).split('\n').length, 5);
-  assert.equal(await page.isVisible('#review-tools'), false);
+  await page.click('#paste-tab');
   await page.fill('#text', 'Keep this draft.');
   await page.check('#online');
-  await page.click('#start-tour');
-  for (let i = 0; i < 3; i++) await next.click();
-  await page.getByText('Return to setup').click();
+  const [practice] = await Promise.all([page.context().waitForEvent('page'), page.click('#start-tour')]);
+  await practice.waitForSelector('#example.tutorial-target', {timeout: 5000});
+  assert.equal(await practice.inputValue('#text'), '');
+  assert.equal(await practice.isChecked('#online'), false);
   assert.equal(await page.inputValue('#text'), 'Keep this draft.');
   assert.ok(await page.isChecked('#online'));
 });
@@ -169,12 +274,12 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   });
   await page.goto(url + '/taskpane.html');
   await page.click('#start-tour');
-  const tourNext = page.getByRole('button', {name: 'Next', exact: true});
-  await tourNext.click();
-  assert.match(await page.innerText('#tour'), /Leave Apply safe punctuation off/);
+  const tourNext = page.locator('#walkthrough .primary');
   await tourNext.click();
   await tourNext.click();
-  await page.getByText('Open settings').click();
+  assert.match(await page.innerText('#walkthrough'), /Leave Apply safe punctuation off/);
+  await tourNext.click();
+  await tourNext.click();
   assert.ok(await page.isVisible('#engine'));
   assert.equal(await page.isVisible('#review-tools'), false);
   await page.locator('#settings > summary').click();
