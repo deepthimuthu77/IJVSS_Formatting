@@ -370,6 +370,29 @@ The review distinguishes an absent Crossref record, a timeout, a rate
 limit, unreadable metadata and an actual conflict. A missing Crossref
 record alone cannot establish that a DOI is invalid.
 
+## Compare review decisions offline
+
+Freeze the references, provider responses and independent field labels before
+changing review logic. Run both versions on identical inputs. Keep the files
+outside the repository. With `src` on the Python path, run
+
+```powershell
+python -m reflint.research.review_regression labels.json baseline.json candidate.json
+```
+
+Use JSON objects keyed by the same opaque sample IDs. Each run maps an ID to
+its extraction result, including `fields` and `glassbox`. Labels can cover a
+subset of samples. For example, a label file can contain
+`{"r1":{"fields":{"year":"2024","authors":["Ray"]}},"r2":{"must_review":true}}`.
+Word fields ignore spacing, case and punctuation. Numeric fields retain
+leading zeros. Author order matters. DOI comparisons ignore case and the
+HTTPS resolver prefix.
+
+The command exits with status 1 for a lost field match, a missed required
+review, a cleared label mismatch, an unlabelled release or a changed set of
+automatic edits. Invalid inputs exit with status 2. Only labelled fields
+are scored. Check editorial correctness of proposed changes separately.
+
 ## Model fallback
 
 The logistic-regression model is used only when deterministic reference-type
