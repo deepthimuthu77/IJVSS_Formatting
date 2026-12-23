@@ -99,7 +99,13 @@ If you choose GROBID, follow the Docker instructions and select **Check
 connection**. Choose **Use Local instead** if the service is unavailable.
 Online verification stays off until you enable it.
 
-**Start tutorial** walks you through a real review. In the browser, load five
+Select **Start tutorial** under **Review references** in the browser or
+**Reference review** in the Word sidebar. A spotlight moves between the live
+controls and blurs the surrounding page. Follow the numbered tips and click
+the highlighted control. Use **Next** for steps that only explain something.
+The tour respects your system’s reduced motion setting.
+
+In the browser, load five
 sample references, scan them, approve a batch, compare the preview and
 download the sample text. In Word, explore the sidebar without editing your
 document. Choose **Skip tutorial** to start on your own, or **End tutorial**

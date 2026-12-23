@@ -211,6 +211,21 @@ for (const [platform, label] of [['macOS', 'Touch ID'], ['Windows', 'Windows Hel
   });
 }
 
+async function checkSpotlight(page, id) {
+  await page.waitForFunction(id => {
+    const target = document.getElementById(id);
+    const r = (target.closest('label') || target).getBoundingClientRect();
+    const frame = document.querySelector('.tour-frame').getBoundingClientRect();
+    const card = document.getElementById('walkthrough').getBoundingClientRect();
+    const style = getComputedStyle(document.querySelector('.tour-veil'));
+    return style.clipPath !== 'none' && style.backdropFilter.includes('blur') &&
+      Math.abs(frame.left - r.left + 8) <= 1 && Math.abs(frame.top - r.top + 8) <= 1 &&
+      Math.abs(frame.right - r.right - 8) <= 1 && Math.abs(frame.bottom - r.bottom - 8) <= 1 &&
+      card.left >= 0 && card.right <= innerWidth && card.bottom <= innerHeight &&
+      (card.top >= r.bottom || card.bottom <= r.top || card.left >= r.right || card.right <= r.left);
+  }, id);
+}
+
 test('first launch guides the real scan, batch approval, download and rescan', async t => {
   const page = await open(t, 360, true);
   const requests = [];
@@ -237,9 +252,13 @@ test('first launch guides the real scan, batch approval, download and rescan', a
   assert.equal(await page.inputValue('#text'), '');
   for (const id of ['example', 'scan', 'table-view', 'pick-filtered', 'confirm-picks',
                     'approve-picks', 'focus-view']) {
+    await page.waitForSelector('#' + id + '.tutorial-target');
+    if (id !== 'approve-picks') await checkSpotlight(page, id);
+    else assert.ok(await page.isHidden('.tour-veil'));
     await page.click('#' + id + '.tutorial-target');
   }
   await page.waitForSelector('#preview.tutorial-target');
+  await checkSpotlight(page, 'preview');
   assert.match(await page.innerText('#preview'), /2024\. Road.*23\./);
   await page.click('#walkthrough .primary');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download.tutorial-target')]);
@@ -247,6 +266,7 @@ test('first launch guides the real scan, batch approval, download and rescan', a
   await page.click('#inspect-copy.tutorial-target');
   await page.click('#walkthrough .primary');
   assert.equal(await page.isVisible('#walkthrough'), false);
+  assert.ok(await page.isHidden('.tour-frame'));
   assert.deepEqual(requests.map(([link]) => link.slice(url.length)), ['/scan', '/extract', '/scan', '/extract']);
   for (const [, body] of requests.filter(([link]) => link.endsWith('/extract'))) {
     assert.equal(body.online, false);
@@ -332,8 +352,15 @@ test('tour supports keyboard navigation, preserves input and never scans automat
   await page.goto(url);
   await createLocal(page);
   await page.locator('#start-tour').press('Enter');
+  await checkSpotlight(page, 'example');
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.setViewportSize({width: 1100, height: 720});
+  await checkSpotlight(page, 'example');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.innerText), 'End tutorial');
   await check(page);
   await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('.tour-veil'));
   assert.equal(await page.evaluate(() => document.activeElement.id), 'start-tour');
   await page.click('#paste-tab');
   await page.fill('#text', 'Keep this draft.');
@@ -471,8 +498,11 @@ test('Word pane uses the same checks and targets one verified run', async t => {
   await createLocal(page);
   await page.click('#start-tour');
   const tourNext = page.locator('#walkthrough .primary');
+  await checkSpotlight(page, 'engine');
   await tourNext.click();
+  await checkSpotlight(page, 'online');
   await tourNext.click();
+  await checkSpotlight(page, 'auto-minor');
   assert.match(await page.innerText('#walkthrough'), /Leave Apply safe punctuation off/);
   await tourNext.click();
   await tourNext.click();

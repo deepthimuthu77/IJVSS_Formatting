@@ -82,41 +82,99 @@
 #welcome button + .link { margin-inline-start: 12px; }
 #welcome .setup-footer { border-top: 1px solid var(--line); background: #fafbff; }
 #welcome .setup-footer .primary { margin-inline-start: auto; }
+.tour-veil, .tour-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.tour-veil {
+  z-index: 48;
+  inset: 0;
+  pointer-events: auto;
+  background: #10153180;
+  backdrop-filter: blur(5px) saturate(.72);
+  -webkit-backdrop-filter: blur(5px) saturate(.72);
+}
+.tour-frame {
+  z-index: 49;
+  border-radius: 16px;
+  outline: 2px solid #fafaff;
+  box-shadow: 0 0 0 6px #a392ff59, 0 0 30px 4px #8973ff60;
+}
+@supports not (clip-path: path(evenodd, "M0 0 H10 V10 Z")) {
+  .tour-veil { display: none; }
+  .tour-frame { box-shadow: 0 0 0 200vmax #10153180; }
+}
 #walkthrough {
-  border: 1px solid #b3b6e9;
-  border-left: 5px solid var(--brand);
-  background: #fff;
+  border: 1px solid #ffffffeb;
+  background: linear-gradient(128deg, #f2f0ff 0%, #fff 55%, #f1fbfa 100%);
   color: var(--ink);
-  border-radius: 14px;
-  padding: 14px 18px;
-  box-shadow: 0 10px 36px #22295530;
+  border-radius: 18px;
+  padding: 18px 20px 14px;
+  box-shadow: 0 16px 56px #11173747, 0 2px 6px #1117371a;
   font-size: .92rem;
 }
 body > #walkthrough {
   position: fixed;
   z-index: 50;
-  inset: auto 16px 16px auto;
-  width: min(375px, calc(100vw - 32px));
-  max-height: 38dvh;
-  overflow-y: auto;
+  inset: 0 auto auto 0;
+  width: min(356px, calc(100vw - 30px));
+  max-height: 52dvh;
+  overflow: visible;
 }
-dialog #walkthrough { margin-top: 12px; box-shadow: none; }
-#walkthrough strong { color: var(--brand); }
-#walkthrough p { margin: 5px 0; }
+body > #walkthrough::before {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #fafaff;
+  border-radius: 3px;
+}
+#walkthrough[data-side=left]::before { left: 100%; top: var(--point-y); }
+#walkthrough[data-side=right]::before { left: 0; top: var(--point-y); }
+#walkthrough[data-side=below]::before { left: var(--point-x); top: 0; }
+#walkthrough[data-side=above]::before { left: var(--point-x); top: 100%; }
+dialog #walkthrough { margin-top: 12px; box-shadow: none; border-color: var(--line); }
+.learning #approval-dialog::backdrop { background: #10153180; backdrop-filter: blur(5px); }
+.tour-step {
+  font-size: .72rem;
+  color: var(--brand);
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  font-weight: 750;
+}
+.tour-track { height: 4px; margin: 9px 0 14px; background: #e1e1f2; border-radius: 4px; }
+.tour-track div { background: linear-gradient(90deg, #5143c4, #0c927e); height: 100%; border-radius: inherit; }
+#walkthrough strong { display: block; font-size: 1.13rem; letter-spacing: -.02em; line-height: 1.25; }
+#walkthrough p { margin: 8px 0 12px; color: #394460; }
+#walkthrough p[role=status] { max-height: 24dvh; overflow: auto; }
 #walkthrough .row { justify-content: space-between; }
 #walkthrough button { min-height: 32px; padding-block: 4px; }
-.learning { padding-bottom: min(260px, 42vh); }
+.learning { padding-bottom: min(280px, 46vh); }
 .learning .tutorial-target {
-  outline: 3px solid #4438b5;
-  outline-offset: 4px;
-  scroll-margin-bottom: min(260px, 42vh);
-  box-shadow: 0 0 0 9px #796fff2b;
+  outline: 2px solid #5143c4;
+  outline-offset: 2px;
+  scroll-margin-block: 16px;
+}
+@media (max-height: 650px), (max-width: 420px) {
+  body > #walkthrough { padding: 12px 14px; font-size: .86rem; max-height: 48dvh; overflow: auto; }
+  .tour-track { margin: 6px 0 10px; }
+  body > #walkthrough::before { display: none; }
+}
+@media (forced-colors: active) {
+  .tour-veil { display: none; }
+  .tour-frame, #walkthrough { outline: 2px solid Highlight; }
 }
 @media (max-height: 460px) {
   #welcome > .row { padding-block: 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   #welcome[open], #setup-title, #walkthrough:not([hidden]) { animation: enter-review .17s ease-out; }
+  .tour-veil { animation: tour-fade .22s ease-out; }
+  .tour-track div { transition: width .32s ease-out; }
+  @keyframes tour-fade { from { opacity: 0; } }
   #welcome progress::-webkit-progress-value { transition: width .18s ease-out; }
 }
 @media (max-width: 430px) {
