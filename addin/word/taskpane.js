@@ -315,7 +315,7 @@ async function applyWordBatch(batch, advance) {
     byId('review-feedback').scrollIntoView({block: 'nearest'});
     return;
   }
-  await scanWord(resume.reference_number);
+  await rescanEditedReferences(batch.map(item => item.ref.reference_number), resume.reference_number);
   if (!lastScan) {
     statusLine.textContent += ' Check the edits in Word and use Undo if needed.';
     return;
@@ -348,7 +348,7 @@ async function applyWordOperation(ref, op) {
     working = false;
     updateActions();
   }
-  await scanWord(ref.reference_number);
+  await rescanEditedReferences([ref.reference_number], ref.reference_number);
 }
 
 function renderProposals(items) {
@@ -383,7 +383,7 @@ function renderProposals(items) {
         finally {
           working = false;
           updateActions();
-          if (applied) await scanWord(proposal.reference_number);
+          if (applied) await rescanEditedReferences([proposal.reference_number], proposal.reference_number);
         }
       });
       card.append(before, after, apply);
@@ -581,6 +581,75 @@ async function scanParagraphs(paragraphs) {
     for (const key of Object.keys(result.summary)) result.summary[key] += batch.summary[key];
   }
   return result;
+}
+
+function sameScannedParagraph(ref, current) {
+  if (current.text.trim() !== ref.text) return false;
+  const leading = Array.from(current.text).length - Array.from(current.text.trimStart()).length;
+  const italics = current.italics?.slice(leading, leading + Array.from(ref.text).length) || [];
+  return JSON.stringify(current.links || []) === JSON.stringify(ref.links || []) &&
+    JSON.stringify(italics) === JSON.stringify(ref.italics || []);
+}
+
+async function rescanEditedReferences(numbers, resume) {
+  const previous = lastScan;
+  if (!previous) return scanWord(resume);
+  working = true;
+  updateActions();
+  try {
+    const paragraphs = await Word.run(readReferences);
+    const changed = new Set(numbers);
+    const positions = paragraphs.flatMap((entry, index) => entry?.text?.trim() ? [index] : []);
+    if (positions.length !== previous.references.length ||
+        JSON.stringify(paragraphs.body) !== JSON.stringify(previous.body) ||
+        previous.references.some((ref, index) =>
+          positions[index] !== ref.paragraph_index ||
+          (!changed.has(ref.reference_number) && !sameScannedParagraph(ref, paragraphs[positions[index]])))) {
+      working = false;
+      return scanWord(resume);
+    }
+    const references = [...previous.references];
+    for (const number of changed) {
+      const old = references[number - 1];
+      if (!old) throw new Error('The reference list changed. Scan the document again.');
+      const current = paragraphs[old.paragraph_index];
+      const part = await scanParagraphs(['References', current]);
+      const ref = part.references[0];
+      if (engine.value) await extractReferences(part, ['', current]);
+      ref.paragraph_index = old.paragraph_index;
+      ref.reference_number = number;
+      ref.barriers = current.barriers;
+      if (current.barriers === null) ref.protected = 'Protected or complex Word content. Check it manually.';
+      for (const edit of ref.minor_corrections || []) {
+        edit.paragraph_index = old.paragraph_index;
+        edit.reference_number = number;
+      }
+      references[number - 1] = ref;
+    }
+    const data = {...previous, references};
+    data.summary = {
+      references: references.length,
+      errors: references.reduce((sum, ref) => sum + ref.findings.filter(f => f.severity === 'error').length, 0),
+      warnings: references.reduce((sum, ref) => sum + ref.findings.filter(f => f.severity === 'warning').length, 0),
+      ml_suggestions: references.filter(ref => ref.reference_type_source === 'ml').length
+    };
+    flagRepeats(references);
+    documentChecks(data, previous.body);
+    lastScan = data;
+    const scrollPosition = window.scrollY;
+    activeReference = resume;
+    page = Math.floor((resume - 1) / pageSize);
+    renderSummary();
+    render();
+    window.scrollTo(0, scrollPosition);
+    statusLine.textContent = 'Rechecked ' + changed.size + (changed.size === 1 ? ' edited reference.' : ' edited references.');
+    if (typeof checkpoints !== 'undefined') checkpoints.changed();
+  } catch (error) {
+    statusLine.textContent = error.message + ' Run a full scan to refresh the document.';
+  } finally {
+    working = false;
+    updateActions();
+  }
 }
 
 async function scanWord(resume) {
