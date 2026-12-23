@@ -220,6 +220,11 @@ absent Crossref record, an uncertain match and a conflict. A failed lookup
 keeps the printed identifier unchanged and pending. Rescan to retry it.
 The API exposes this distinction in `glassbox.doi_check`.
 
+For matched DOIs, RefLint can recover a venue from a complete printed
+layout when the title boundary and registered name agree. Registered
+abbreviations require matching printed locators. Series letters and
+conference editions remain significant. A provider-only issue stays omitted.
+
 Both interfaces show one review panel per reference.
 **Formatting** covers disputed operations and edits needing approval.
 **Verification** covers unresolved bibliographic evidence.

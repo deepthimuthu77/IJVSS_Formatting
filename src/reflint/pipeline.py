@@ -80,7 +80,7 @@ def combine(text, reader, model, work):
                       volume=literal['volume'], issue=literal.get('issue'), pages=literal['pages'])
     if layout['kind'] == 'book' and literal.get('isbn'):
         fields.update(title=literal['title'], venue=None, pages=literal.get('pages'))
-    row = reconcile(text, fields, work)
+    row = reconcile(text, fields, work, layout=layout)
     row['layout'] = layout
     states = row['decisions']
     row['reader'] = reader

@@ -18,6 +18,57 @@ WORK = {'DOI': DOI, 'title': ['Road safety'], 'author': [{'family': 'Rao'}],
 
 
 class PipelineTests(unittest.TestCase):
+    def test_complete_layout_recovers_venue_without_swallowing_numbers(self):
+        from reflint.parsing.general_parser import parse
+        from reflint.pipeline import combine
+        text = CITED.replace('IEEE Access', 'Int. J. Safety Research')
+        work = dict(WORK, **{'container-title': ['International Journal of Safety Research']})
+        for printed in ['Safety Research', 'Int. J. Safety Research, 12(2)']:
+            row = combine(text, parse(text), dict(FIELDS, venue=printed), work)
+            self.assertEqual(row['fields']['venue'], 'Int. J. Safety Research')
+            self.assertIn('venue', row['recovered_fields'])
+            self.assertFalse(row['review'])
+        other = dict(WORK, **{'container-title': ['International Journal of Safety Research Part B']})
+        self.assertIn('Check publication venue', combine(
+            text, parse(text), dict(FIELDS, venue='Safety Research'), other)['review'])
+
+    def test_registered_short_title_requires_printed_locator_and_series(self):
+        fields = dict(FIELDS, venue='J. Env. Res. B')
+        text = CITED.replace('IEEE Access', fields['venue'])
+        work = dict(WORK, **{'container-title': ['Journal of Environmental Research Part B'],
+                             'short-container-title': ['J. Env. Res. B']})
+        self.assertFalse(reconcile(text, fields, work)['review'])
+        self.assertIn('Check publication venue', reconcile(text, fields, dict(work, volume='13'))['review'])
+        omitted = reconcile(text.replace('(2)', ''), dict(fields, issue=None), work)
+        self.assertFalse(omitted['review'])
+        self.assertIsNone(omitted['fields']['issue'])
+        lost = text.replace('Res. B', 'Res.')
+        self.assertIn('Check publication venue', reconcile(lost, dict(fields, venue='J. Env. Res.'),
+                      dict(work, **{'short-container-title': ['J. Env. Res.']}))['review'])
+
+    def test_conference_year_and_acronym_require_a_complete_match(self):
+        venue = 'Proc. 12th Int. Conf. Traffic Safety'
+        text = CITED.replace('IEEE Access', venue)
+        fields = dict(FIELDS, venue=venue)
+        work = dict(WORK, type='proceedings-article')
+
+        def warnings(name):
+            return reconcile(text, fields, dict(work, **{'container-title': [name]}))['review']
+
+        full = '2024 12th International Conference on Traffic Safety (ICTS)'
+        self.assertFalse(warnings(full))
+        for change in [full.replace('12th', '13th'), full.replace('2024', '2023'),
+                       full.replace('Safety', 'Signalling'), full.replace('ICTS', 'Part B')]:
+            self.assertIn('Check publication venue', warnings(change))
+
+    def test_proceedings_part_must_match_even_with_identical_pages(self):
+        name = 'Proceedings of the Institution of Mechanical Engineers, Part G: Journal of Safety'
+        work = dict(WORK, **{'container-title': [name]})
+        for part in ('G', 'K'):
+            venue = 'Proc. IMechE, Part ' + part + ': J. Safety'
+            row = reconcile(CITED.replace('IEEE Access', venue), dict(FIELDS, venue=venue), work)
+            self.assertEqual('Check publication venue' in row['review'], part != 'G')
+
     @patch('reflint.pipeline.time.sleep')
     @patch('reflint.pipeline.cached_request')
     def test_lookup_failures_stay_distinct_and_never_change_an_identifier(self, request, sleep):

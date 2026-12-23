@@ -347,6 +347,52 @@ CORROBORATED_FORMS = {
 }
 
 
+def registered_short_title(venue, published, work):
+    """Require an actual provider alias and retain any series designator."""
+    forms = work.get('short-container-title')
+    if not isinstance(forms, list) or len(key(venue)) < 6:
+        return False
+    if not any(isinstance(s, str) and key(html.unescape(s)) == key(venue) for s in forms):
+        return False
+    tags = re.findall(r'\b(?:part|series|section)\s+(\w+)', published, re.I)
+    tokens = re.findall(r'\w+', venue.casefold())
+    return all(tag.casefold() in tokens for tag in tags)
+
+
+def event_name_matches(fields, work):
+    """Compare the full event name, retaining edition numbers and subject words."""
+    printed = fields.get('venue') or ''
+    event = html.unescape((work.get('container-title') or [''])[0])
+    year = fields.get('year')
+    if not year or not event.startswith(year + ' '):
+        return False
+    for field, name in (('volume', 'volume'), ('issue', 'issue'), ('pages', 'page')):
+        if fields.get(field) and work.get(name) and fields[field] != str(work[name]):
+            return False
+    event = event[len(year):].strip()
+    if not re.search(r'\b(conference|congress|workshop|symposium)\b', event, re.I):
+        return False
+    acronym = re.search(r'\s+\(([A-Z]{3,12})\)$', event)
+    if acronym:
+        event = event[:acronym.start()]
+        initials = ''.join(w[0] for w in re.findall(r'\b[A-Z][A-Za-z]+\b', event))
+        if initials != acronym[1]:
+            return False
+    printed = re.sub(r'^Proc(?:eedings)?\.?\s+', '', printed, flags=re.I)
+    event = re.sub(r'\s+on\s+', ' ', event, flags=re.I)
+    printed = re.sub(r'\s+on\s+', ' ', printed, flags=re.I)
+    return expanded_venue(printed, event, corroborated=True)
+
+
+def proceedings_series(venue, published):
+    """Require both the printed part letter and the complete journal subtitle."""
+    long = re.fullmatch(r'Proceedings of the Institution of Mechanical Engineers,\s*'
+                        r'Part\s+([A-Z]):\s*(Journal of .+)', published, re.I)
+    short = re.fullmatch(r'Proc\.\s*IMechE[,:]\s*(?:Part\s+)?([A-Z])[,:]\s*(.+)', venue, re.I)
+    return bool(long and short and long[1].lower() == short[1].lower()
+                and expanded_venue(short[2], long[2], corroborated=True))
+
+
 def supported_abbreviation(body, fields, work):
     """Require a matched journal, printed boundaries and an exact locator tuple."""
     tail = literal_tail(body, fields)
@@ -356,6 +402,8 @@ def supported_abbreviation(body, fields, work):
         return False
     for name, expected in [('volume', work.get('volume')), ('issue', work.get('issue')),
                            ('pages', work.get('page') or work.get('article-number'))]:
+        if name == 'issue' and not tail[name] and not fields.get(name):
+            continue
         if (tail[name] or '') != (fields.get(name) or '') or (tail[name] or '') != str(expected or ''):
             return False
 
@@ -364,6 +412,9 @@ def supported_abbreviation(body, fields, work):
                 if s not in ('of', 'the', 'and', 'for', 'in', 'on')]
 
     published = (work.get('container-title') or [''])[0] or ''
+    if (registered_short_title(fields['venue'], published, work)
+            or proceedings_series(fields['venue'], published)):
+        return True
     if expanded_venue(fields['venue'], published, corroborated=True):
         return True
     left = words(fields['venue'])
@@ -418,16 +469,31 @@ def compare_number(name, fields, tail, work):
     return 'unresolved'
 
 
-def check_metadata(body, fields, work, reasons, decisions, matched):
+def check_metadata(body, fields, work, reasons, decisions, matched, layout=None):
     # Compare even on uncertain identity, but do not import tentative provider text.
     candidate = fields if matched else fields.copy()
     decisions['venue'] = check_venue(body, candidate, work)
+    if (matched and decisions['venue'] == 'unresolved' and layout
+            and layout['kind'] in ('journal', 'article')):
+        literal = layout['fields']
+        # The parser may absorb the volume into a venue or drop its first word.
+        venue = literal['journal']
+        published = (work.get('container-title') or [''])[0]
+        if (key(literal['title']) == key(fields.get('title'))
+                and key(literal['title']) + key(venue) in key(body)
+                and journal_alias(venue, published)):
+            fields['venue'] = venue
+            decisions['venue'] = 'equivalent'
     if candidate.get('venue') != fields.get('venue'):
         decisions['venue'] = 'unresolved'
     if (decisions['venue'] == 'unresolved'
             and work.get('type') in ('journal-article', 'proceedings-article')):
         if (matched and work['type'] == 'journal-article' and not reasons
                 and supported_abbreviation(body, fields, work)):
+            decisions['venue'] = 'equivalent'
+        elif (matched and work['type'] == 'proceedings-article' and not reasons
+              and key(fields.get('title')) + key(fields.get('venue')) in key(body)
+              and event_name_matches(fields, work)):
             decisions['venue'] = 'equivalent'
         else:
             reasons.append('Check publication venue')
@@ -595,7 +661,7 @@ def applicability(body, fields, decisions, work):
     return status
 
 
-def reconcile(text, extracted, work=None):
+def reconcile(text, extracted, work=None, *, layout=None):
     """Resolve printed fields only. An absent DOI never initiates a title search."""
     fields = dict(extracted)
     fields.pop('article_number', None)
@@ -640,7 +706,7 @@ def reconcile(text, extracted, work=None):
         if warning:
             reasons.append(warning)
         if status != 'conflict':
-            check_metadata(body, fields, work, reasons, decisions, status == 'matched')
+            check_metadata(body, fields, work, reasons, decisions, status == 'matched', layout)
 
     if not fields.get('title') or key(fields['title']) not in key(body):
         reasons.append('Check title')
