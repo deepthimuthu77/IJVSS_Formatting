@@ -210,6 +210,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/taskpane.html': ('taskpane.html', 'text/html; charset=utf-8'),
                   '/word/taskpane.js': ('word/taskpane.js', 'text/javascript; charset=utf-8'),
                   '/shared/client.js': ('shared/client.js', 'text/javascript; charset=utf-8'),
+                  '/shared/onboarding.js': ('shared/onboarding.js', 'text/javascript; charset=utf-8'),
                   '/shared/workspace.js': ('shared/workspace.js', 'text/javascript; charset=utf-8'),
                   '/shared/approvals.js': ('shared/approvals.js', 'text/javascript; charset=utf-8'),
                   '/shared/session.js': ('shared/session.js', 'text/javascript; charset=utf-8'),

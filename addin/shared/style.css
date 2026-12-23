@@ -450,6 +450,18 @@ dialog::backdrop { background: #13193462; }
 #library-list button { display: block; }
 #session-dialog { max-height: 94vh; padding: clamp(14px, 4vw, 24px); }
 #session-dialog h2 { margin-right: auto; }
+.word.reviewing #start-tour { display: none; }
+#tour { width: min(470px, 92vw); padding: clamp(14px, 4vw, 26px); max-height: 92vh; }
+#tour .row { justify-content: space-between; }
+#tour strong { color: var(--brand); font-size: .9rem; }
+#tour progress { display: block; width: 100%; height: 6px; margin: 6px 0 22px; accent-color: var(--brand); }
+#tour h2 { line-height: 1.25; }
+.tour-example { padding: 16px; margin-bottom: 22px; background: var(--wash); border-radius: 12px; }
+.tour-example div { margin: 5px 0; }
+.tour-example ins { color: #086144; }
+@media (prefers-reduced-motion: no-preference) {
+  #tour[open] { animation: enter-review .16s ease-out; }
+}
 #session-status { color: var(--brand); }
 #session-code { margin-bottom: 8px; min-height: 100px; font: .85rem monospace; }
 #undo-review, #redo-review { font-size: 1.22rem; line-height: 1; min-width: 36px; padding: 4px; }

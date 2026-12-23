@@ -25,6 +25,30 @@ async function check(page) {
   assert.deepEqual(violations, []);
 }
 
+test('tour supports keyboard navigation, preserves input and never scans automatically', async t => {
+  const page = await open(t, 320);
+  await page.goto(url);
+  await page.locator('#start-tour').press('Enter');
+  await check(page);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'start-tour');
+  const next = page.getByRole('button', {name: 'Next', exact: true});
+  await page.click('#start-tour');
+  await next.click();
+  await page.getByRole('button', {name: 'Back', exact: true}).click();
+  for (let i = 0; i < 3; i++) await next.click();
+  await page.getByText('Load example').click();
+  assert.equal((await page.inputValue('#text')).split('\n').length, 5);
+  assert.equal(await page.isVisible('#review-tools'), false);
+  await page.fill('#text', 'Keep this draft.');
+  await page.check('#online');
+  await page.click('#start-tour');
+  for (let i = 0; i < 3; i++) await next.click();
+  await page.getByText('Return to setup').click();
+  assert.equal(await page.inputValue('#text'), 'Keep this draft.');
+  assert.ok(await page.isChecked('#online'));
+});
+
 test('keyboard review, safe selection, filtering and download', async t => {
   const page = await open(t, 1280);
   await page.goto(url);
@@ -141,6 +165,12 @@ test('Word pane uses the same checks and targets one verified run', async t => {
       run: callback => callback({document: {body: {paragraphs}}, sync: async () => {}})};
   });
   await page.goto(url + '/taskpane.html');
+  await page.click('#start-tour');
+  for (let i = 0; i < 3; i++) await page.getByRole('button', {name: 'Next', exact: true}).click();
+  await page.getByText('Open settings').click();
+  assert.ok(await page.isVisible('#engine'));
+  assert.equal(await page.isVisible('#review-tools'), false);
+  await page.locator('#settings > summary').click();
   await page.click('#scan');
   await page.waitForSelector('#current');
   assert.match(await page.innerText('.citation'), /2024,/);
