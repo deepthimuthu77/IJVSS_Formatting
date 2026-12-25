@@ -249,12 +249,7 @@ function applyDecisions(ref, data) {
     reference_number: ref.reference_number, reference_text: ref.text}] : [];
 }
 
-async function extractReferences(data, paragraphs = [], controller = null) {
-  data.engine = engine.options[engine.selectedIndex].textContent;
-  const size = searchTitles.checked ? 8 : engine.value !== 'local' ? 10 : 20;
-  for (let offset = 0; offset < data.references.length; offset += size) {
-    const batch = data.references.slice(offset, offset + size);
-    statusLine.textContent = `Extracting references ${offset + 1}–${offset + batch.length} of ${data.references.length}…`;
+async function extractBatch(batch, paragraphs, controller) {
     const response = await referenceRequest('/extract', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({engine: engine.value, online: online.checked,
@@ -271,11 +266,21 @@ async function extractReferences(data, paragraphs = [], controller = null) {
       signal: controller ? AbortSignal.any([controller.signal, AbortSignal.timeout(240000)]) : AbortSignal.timeout(240000)
     });
     const payload = await readReply(response);
-    if (controller) document.getElementById('meter').value = offset + batch.length;
     if (!Array.isArray(payload.results) || payload.results.length !== batch.length ||
         payload.results.some(row => !row?.glassbox || !Array.isArray(row.glassbox.operations))) {
       throw new Error('Incomplete extraction. Rescan the references.');
     }
+    return payload.results;
+}
+
+async function extractReferences(data, paragraphs = [], controller = null) {
+  data.engine = engine.options[engine.selectedIndex].textContent;
+  const size = searchTitles.checked ? 8 : engine.value !== 'local' ? 10 : 20;
+  for (let offset = 0; offset < data.references.length; offset += size) {
+    const batch = data.references.slice(offset, offset + size);
+    statusLine.textContent = `Extracting references ${offset + 1}–${offset + batch.length} of ${data.references.length}…`;
+    const rows = await extractBatch(batch, paragraphs, controller);
+    if (controller) document.getElementById('meter').value = offset + batch.length;
     batch.forEach(ref => {
       const paragraph = paragraphs[ref.paragraph_index];
       if (paragraph?.links) ref.links = paragraph.links;
@@ -286,10 +291,14 @@ async function extractReferences(data, paragraphs = [], controller = null) {
     });
     if (!isBrowser && typeof confirmWordFormatting === 'function') {
       // A missing Word font value must remain a check if the second read fails.
-      await confirmWordFormatting(batch, payload.results).catch(() => {});
+      const confirmed = await confirmWordFormatting(batch, rows).catch(() => []);
+      if (confirmed.length) {
+        const revised = await extractBatch(confirmed.map(index => batch[index]), paragraphs, controller);
+        confirmed.forEach((index, i) => { rows[index] = revised[i]; });
+      }
     }
     batch.forEach((ref, index) => {
-      ref.extraction = payload.results[index];
+      ref.extraction = rows[index];
       const layout = ref.extraction.plan?.template;
       if (layout && layout !== 'unknown') {
         if (ref.reference_type_source === 'ml' && data.summary?.ml_suggestions > 0) {

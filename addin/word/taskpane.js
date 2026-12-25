@@ -737,12 +737,29 @@ function directItalics(xml, expected) {
   return text === expected ? flags : null;
 }
 
+function wordItalicEvidence(text, words) {
+  // Word includes punctuation and spaces in some ranges. Match the complete
+  // sequence before using any value, so repeated words cannot shift offsets.
+  const chars = Array.from(text);
+  const flags = Array(chars.length).fill(null);
+  let offset = 0;
+  for (const word of words) {
+    const value = Array.from(word.text || '');
+    if (!value.length) continue;
+    while (offset < chars.length && /\s/u.test(chars[offset]) && !/\s/u.test(value[0])) offset++;
+    if (value.some((char, i) => char !== chars[offset + i])) return null;
+    if (typeof word.font.italic === 'boolean') flags.fill(word.font.italic, offset, offset + value.length);
+    offset += value.length;
+  }
+  return chars.slice(offset).every(char => /\s/u.test(char)) ? flags : null;
+}
+
 async function confirmWordFormatting(batch, rows) {
   const requests = [];
-  const warning = 'Check unreadable italics in Word';
+  const confirmed = [];
   for (const [index, ref] of batch.entries()) {
     const row = rows[index];
-    if (!row.glassbox.verification.includes(warning) || !ref.italics) continue;
+    if (!row.glassbox.verification.includes('Check unreadable italics in Word') || !ref.italics) continue;
     const field = {journal: 'journal', article: 'journal', conference: 'conference',
       'book-chapter': 'title', book: 'title', thesis: 'title', report: 'title'}[row.layout?.kind];
     const span = row.layout?.spans?.[field];
@@ -750,9 +767,9 @@ async function confirmWordFormatting(batch, rows) {
     const [start, end] = span;
     const text = Array.from(ref.text).slice(start, end).join('');
     if (!text || text.length > 250 || text.includes('^') || ref.text.indexOf(text) !== ref.text.lastIndexOf(text)) continue;
-    requests.push({ref, row, text, start, end});
+    requests.push({ref, index, text, start, end});
   }
-  if (!requests.length) return;
+  if (!requests.length) return confirmed;
   await Word.run(async context => {
     const paragraphs = context.document.body.paragraphs;
     paragraphs.load('items/text');
@@ -761,23 +778,35 @@ async function confirmWordFormatting(batch, rows) {
       const paragraph = verifiedParagraph(paragraphs.items, request.ref);
       if (!paragraph) continue;
       request.matches = paragraph.getRange('Content').search(request.text, {matchCase: true, matchWildcards: false});
-      request.matches.load({text: true, font: {italic: true}});
+      request.matches.load('items/text,items/font/italic');
     }
     await context.sync();
-    for (const {ref, row, text, start, end, matches} of requests) {
-      const items = matches?.items;
-      if (items?.length !== 1 || items[0].text !== text || items[0].font.italic !== true) continue;
-      if (ref.italics.slice(start, end).some(value => value === false)) continue;
-      ref.italics.fill(true, start, end);
-      const box = row.glassbox;
-      box.verification = box.verification.filter(reason => reason !== warning);
-      box.editorial_reasons = box.editorial_reasons.filter(reason => reason !== warning);
-      box.needs_review = box.formatting_review || box.verification.length > 0;
-      box.needs_action = box.needs_review || box.operations.some(op => op.action === 'preview');
-      box.review_route = !box.needs_review ? null : box.editorial_reasons.length ? 'editorial' : 'verify-only';
-      row.plan.requires_review = box.needs_review;
+    for (const request of requests) {
+      const items = request.matches?.items;
+      if (items?.length !== 1 || items[0].text !== request.text) continue;
+      const range = items[0];
+      if (typeof range.font.italic === 'boolean') {
+        request.flags = Array(request.end - request.start).fill(range.font.italic);
+      } else if (range.getTextRanges) {
+        request.words = range.getTextRanges([' ', ',', '.', ':', ';'], false);
+        request.words.load('items/text,items/font/italic');
+      }
+    }
+    if (requests.some(request => request.words)) await context.sync();
+    for (const {ref, index, text, start, end, flags, words} of requests) {
+      const evidence = flags || (words && wordItalicEvidence(text, words.items));
+      if (!evidence) continue;
+      const chars = Array.from(text);
+      const previous = ref.italics.slice(start, end);
+      if (evidence.some((value, i) => /[\p{L}\p{N}]/u.test(chars[i]) &&
+          (typeof value !== 'boolean' || (previous[i] != null && previous[i] !== value)))) continue;
+      evidence.forEach((value, i) => {
+        if (typeof value === 'boolean') ref.italics[start + i] = value;
+      });
+      confirmed.push(index);
     }
   });
+  return confirmed;
 }
 
 async function readReferences(context, selected = null) {

@@ -281,6 +281,53 @@ test('scan reads italics only within References and preserves Word paragraph ind
   assert.deepEqual(selected, [0, 2, 0, 2]);
 });
 
+test('Word confirms regular, italic and mixed journal runs without guessing missing formatting', async () => {
+  const office = {onReady: () => Promise.resolve()};
+  const scope = vm.createContext({window: {Office: office}, Office: office, setTimeout() {},
+    document: {getElementById: () => ({addEventListener() {}})}});
+  for (const path of ['shared/client', 'shared/citations', 'word/review', 'word/taskpane']) {
+    vm.runInContext(readFileSync('addin/' + path + '.js', 'utf8'), scope);
+  }
+  const journal = 'Chemical Engg. J.';
+  const text = 'Title, ' + journal + ', 530';
+  const start = text.indexOf(journal);
+  const row = {layout: {kind: 'journal', spans: {journal: [start, start + journal.length]}},
+    glassbox: {verification: ['Check unreadable italics in Word']}};
+  const ref = {text, paragraph_index: 0, italics: Array(text.length).fill(null)};
+  const match = {text: journal, font: {italic: null}};
+  const words = ['Chemical', 'Engg.', 'J.'].map(text => ({text, font: {italic: true}}));
+  match.getTextRanges = () => ({items: words, load() {}});
+  const matches = {items: [match], load() {}};
+  const paragraph = {text, getRange: () => ({search: () => matches})};
+  const context = {document: {body: {paragraphs: {items: [paragraph], load() {}}}}, async sync() {}};
+  scope.Word = {run: callback => callback(context)};
+  const read = async () => Array.from(await scope.confirmWordFormatting([ref], [row]));
+  for (const italic of [true, false]) {
+    ref.italics.fill(null);
+    match.font.italic = italic;
+    assert.deepEqual(await read(), [0]);
+    assert.equal(ref.italics[start], italic);
+    assert.equal(ref.italics[start - 1], null);
+  }
+  ref.italics.fill(null);
+  match.font.italic = null;
+  words[1].font.italic = false;
+  assert.deepEqual(await read(), [0]);
+  assert.equal(ref.italics[start], true);
+  assert.equal(ref.italics[start + 9], false);
+  ref.italics.fill(null);
+  words[1].font.italic = null;
+  assert.deepEqual(await read(), []);
+  words[1].font.italic = true;
+  ref.italics[start] = false;
+  assert.deepEqual(await read(), []);
+  ref.italics.fill(null);
+  matches.items.push(match);
+  assert.deepEqual(await read(), []);
+  assert.equal(scope.wordItalicEvidence('A A B', [{text: 'A', font: {italic: true}},
+    {text: 'B', font: {italic: false}}]), null);
+});
+
 test('the pane switches engines between scans and keeps Crossref opt-in', async () => {
   const requests = [];
   const office = {onReady: () => Promise.resolve()};
