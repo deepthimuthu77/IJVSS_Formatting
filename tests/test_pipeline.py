@@ -122,7 +122,12 @@ class PipelineTests(unittest.TestCase):
         from xml.etree.ElementTree import ParseError
         invalid = TEXT.replace('Road', 'Road\x02')
         broken = TEXT.replace('2024.', '2024,')
-        with patch('reflint.pipeline.extract', side_effect=[FIELDS, ParseError(), FIELDS]):
+        def extract_reference(text, engine):
+            if text == broken:
+                raise ParseError()
+            return FIELDS
+
+        with patch('reflint.pipeline.extract', side_effect=extract_reference):
             rows = review([TEXT, invalid, broken, TEXT], 'deep', None)
         self.assertEqual([r['glassbox']['needs_review'] for r in rows], [False, True, True, False])
         for r in rows[1:3]:

@@ -3,6 +3,10 @@
   const key = 'reflint.setup.v1.' + (isBrowser ? 'web' : 'word');
   const launch = byId('open-setup');
   const help = byId('setup-engine');
+  if (!isBrowser && window.REFLINT_API_BASE) {
+    launch.hidden = help.hidden = true;
+    return;
+  }
   const modal = element('dialog');
   modal.id = 'welcome';
   modal.setAttribute('aria-labelledby', 'setup-title');
@@ -322,7 +326,7 @@
         result.textContent = 'Checking the local services…';
         const checks = await Promise.all(engines().map(async name => {
           try {
-            const response = await fetch((window.REFLINT_API_BASE || '') + '/setup-check', {
+            const response = await referenceRequest('/setup-check', {
               method: 'POST', headers: {'Content-Type': 'application/json'},
               body: JSON.stringify({engine: name}), signal: AbortSignal.timeout(6000)
             });

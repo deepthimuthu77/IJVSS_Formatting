@@ -82,8 +82,11 @@ class IntegratedReader(unittest.TestCase):
         ]
         lo, hi = change["start"], change["end"]
         self.assertEqual(self.text[lo:hi], "Transport Dynamics")
-        flags[lo:hi] = [True] * (hi - lo)
-        (again,) = review([self.text], "local", None, italics=[flags])
+        self.assertTrue(change["italic"])
+        replacement = change["replacement"]
+        corrected = self.text[:lo] + replacement + self.text[hi:]
+        flags[lo:hi] = [True] * len(replacement)
+        (again,) = review([corrected], "local", None, italics=[flags])
         self.assertFalse(again["glassbox"]["needs_action"])
         extract.assert_not_called()
         lookup.assert_not_called()
@@ -120,7 +123,8 @@ class IntegratedReader(unittest.TestCase):
         text = self.text.replace("2024.", "2024,").replace("12-23.", "23-12")
         (row,) = review([text], "local", None)
         changes = [
-            op["change"] for op in row["glassbox"]["operations"] if "change" in op
+            op["change"] for op in row["glassbox"]["operations"]
+            if "change" in op and op["rule"] != "JOURNAL_ABBREVIATION"
         ]
         self.assertEqual(changes, [dict(start=12, end=13, replacement=".")])
         self.assertIn("Check pages", row["review"])

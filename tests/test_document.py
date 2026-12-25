@@ -157,6 +157,25 @@ class LocalWebTests(TestCase):
         self.client = HTTPConnection(*server.server_address, timeout=5)
         self.addCleanup(self.client.close)
 
+    def test_hosted_scan_requires_key_and_approved_origin(self):
+        self.server.web = False
+        self.server.hosted = True
+        self.server.word_origins = {'https://pane.example.org'}
+        self.server.access_token = 'test-key' * 6
+        headers = {'Content-Type': 'application/json', 'Origin': 'https://pane.example.org'}
+        body = json.dumps({'paragraphs': ['References', TEXT]})
+        def post(path, extra):
+            self.client.request('POST', path, body, {**headers, **extra})
+            response = self.client.getresponse()
+            response.read()
+            return response.status
+        valid = {'Authorization': 'Bearer ' + self.server.access_token}
+        self.assertEqual(post('/scan', {}), 401)
+        self.assertEqual(post('/scan', {'Authorization': 'Bearer invalid'}), 401)
+        self.assertEqual(post('/scan', {**valid, 'Origin': 'https://other.example.org'}), 403)
+        self.assertEqual(post('/document', valid), 403)
+        self.assertEqual(post('/scan', valid), 200)
+
     def test_word_requests_only_allow_the_configured_pane(self):
         self.server.web = False
         self.server.word_origins = {'https://pane.example.org'}

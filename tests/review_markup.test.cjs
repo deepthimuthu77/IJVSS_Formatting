@@ -3,6 +3,121 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {readFileSync} = require('node:fs');
 
+test('Word reversal checks the entire batch before restoring original formatting and links', async () => {
+  const office = {onReady: () => Promise.resolve()};
+  const scope = vm.createContext({window: {Office: office}, Office: office, setTimeout() {},
+    document: {getElementById: () => ({addEventListener() {}})}});
+  for (const path of ['shared/client', 'shared/citations', 'word/review', 'word/taskpane']) {
+    vm.runInContext(readFileSync('addin/' + path + '.js', 'utf8'), scope);
+  }
+  const refs = ['First', 'Second'].map((text, index) => ({
+    text, reference_number: index + 1, paragraph_index: index
+  }));
+  const restored = [];
+  const xml = ['italic + DOI 1', 'italic + DOI 2'];
+  const items = refs.map((ref, index) => ({
+    text: ref.text,
+    getRange: () => ({
+      getOoxml: () => ({value: xml[index]}),
+      insertOoxml: (value, location) => restored.push([value, location])
+    })
+  }));
+  const context = {document: {body: {paragraphs: {items, load() {}}}}, async sync() {}};
+  scope.Word = {run: callback => callback(context), InsertLocation: {replace: 'Replace'}};
+  scope.paragraphSignature = value => value;
+  scope.refs = refs;
+  vm.runInContext('lastScan = {references: refs}', scope);
+  const plans = refs.map(ref => ({ref, original: 'original ' + ref.text}));
+  await scope.readEditSnapshots(plans);
+  xml[1] = 'changed DOI';
+  await assert.rejects(scope.readEditSnapshots(plans, true), /changed/);
+  assert.deepEqual(restored, []);
+  xml[1] = 'italic + DOI 2';
+  await scope.readEditSnapshots(plans, true);
+  assert.deepEqual(restored, [['original Second', 'Replace'], ['original First', 'Replace']]);
+  const original = {text: 'Chemical Engg. J.,  530,\u00a0doi', links: ['doi']};
+  original.italics = Array.from(original.text, () => false);
+  const changed = {...original, text: 'Chemical  Engg. J., 530, doi'};
+  changed.italics = Array.from(changed.text, () => false);
+  assert.equal(scope.sameRestoredReference(original, changed), true);
+  changed.italics[0] = true;
+  assert.equal(scope.sameRestoredReference(original, changed), false);
+  changed.italics[0] = null;
+  assert.equal(scope.sameRestoredReference(original, changed), false);
+  assert.equal(scope.sameRestoredReference(original, changed, true), true);
+  changed.italics[0] = true;
+  assert.equal(scope.sameRestoredReference(original, changed, true), false);
+  changed.italics[0] = false;
+  changed.links = ['different'];
+  assert.equal(scope.sameRestoredReference(original, changed), false);
+  scope.safeWordContent = () => true;
+  const fragments = [{proposal: {before: '530', after: '530, 173558'}, fragment: 'original'}];
+  const range = {search: text => ({text, load() {}})};
+  const targets = scope.reverseRanges({fragments}, {text: 'Journal, 530,  173558, doi'}, range);
+  assert.equal(targets[0].matches.text, '530,  173558');
+  assert.equal(scope.reverseRanges({fragments}, {text: '530, 173558, 530, 173558'}, range), null);
+});
+
+test('Word readback tolerates extra run spacing but rejects wrong text, links or italics', () => {
+  const office = {onReady: () => Promise.resolve()};
+  const scope = vm.createContext({window: {Office: office}, Office: office, setTimeout() {},
+    document: {getElementById: () => ({addEventListener() {}})}});
+  for (const path of ['shared/client', 'shared/citations', 'word/taskpane']) {
+    vm.runInContext(readFileSync('addin/' + path + '.js', 'utf8'), scope);
+  }
+  const ref = {reference_number: 1, paragraph_index: 9, links: ['https://doi.org/10.1007/example']};
+  const parts = [{text: 'Nano-Micro Lett.', italic: true}, {text: ', 17, 279', italic: false}];
+  const text = 'Nano-Micro Lett.,  17,\u00a0279';
+  const actual = {...ref, text, italics: Array.from(text, (_, i) => i < 16)};
+  scope.current = actual;
+  vm.runInContext('lastScan = {references: [current]}', scope);
+  const verify = () => scope.checkWordResult({ref, parts, proposals: []});
+  assert.equal(verify(), true);
+  actual.text = text.replace('279', '278');
+  assert.equal(verify(), false);
+  actual.text = text;
+  actual.links = ['https://doi.org/10.1007/other'];
+  assert.equal(verify(), false);
+  actual.links = ref.links;
+  actual.italics[2] = null;
+  assert.equal(verify(), false);
+  actual.italics[2] = false;
+  assert.equal(verify(), false);
+});
+
+test('Word title separator edits use the preceding word and preserve journal formatting', () => {
+  const office = {onReady: () => Promise.resolve()};
+  const scope = vm.createContext({window: {Office: office}, Office: office, setTimeout() {},
+    document: {getElementById: () => ({addEventListener() {}})}});
+  vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/shared/citations.js', 'utf8'), scope);
+  vm.runInContext(readFileSync('addin/word/taskpane.js', 'utf8'), scope);
+  const text = 'R. Robin. 2016. Fatigue life prediction under internal pressure cycling loading. Indian J. Sci. &Tech., 9(33).';
+  const start = text.indexOf('loading.') + 'loading'.length;
+  const proposal = scope.wordProposal({text, paragraph_index: 5}, {
+    rule: 'TITLE_SEPARATOR', original: '. ', change: {start, end: start + 2, replacement: ', '}});
+  assert.equal(proposal.before, 'loading.');
+  assert.equal(proposal.after, 'loading,');
+  assert.equal(proposal.anchor_start, text.indexOf('loading.'));
+  const matches = [{text: 'loading.', getOoxml: () => ({value: '<word/>'})}];
+  scope.wordBarriers = () => [];
+  scope.wordLinks = () => [];
+  const entry = {proposal, whole: {value: '<word/>'}, matches: {items: matches}};
+  scope.locateWordEdit(entry);
+  assert.equal(entry.target, matches[0]);
+  const repeated = {...proposal, reference_text: 'loading. ' + text,
+    anchor_start: 'loading. '.length + proposal.anchor_start};
+  const copies = [{text: 'loading.', getOoxml: () => ({value: '<word/>'})},
+    {text: 'loading.', getOoxml: () => ({value: '<word/>'})}];
+  const repeatedEntry = {proposal: repeated, whole: {value: '<word/>'}, matches: {items: copies}};
+  scope.locateWordEdit(repeatedEntry);
+  assert.equal(repeatedEntry.target, copies[1]);
+  assert.throws(() => scope.locateWordEdit({proposal: repeated, whole: {value: '<word/>'},
+    matches: {items: [copies[0]]}}), /found several possible locations|could not find/);
+  assert.deepEqual(Array.from(scope.referencePositions(
+    ['Title', 'References', 'First reference', '', {text: 'Second reference'}], 2)), [2, 4]);
+});
+
 test('verification gaps remain pending and document risks take priority', () => {
   const ui = vm.createContext({document: {getElementById: () => ({dataset: {}, addEventListener() {}})}});
   vm.runInContext(readFileSync('addin/shared/client.js', 'utf8'), ui);
@@ -74,6 +189,31 @@ test('scan reads italics only within References and preserves Word paragraph ind
                    ['', '', texts[2], texts[3], '', texts[5]]);
   assert(payload[3].italics.every(Boolean));
   assert(payload[5].italics.every(value => value === false));
+  const targeted = await scope.readReferences(context, new Set([5]));
+  assert.deepEqual(formattingReads, [3, 5, 5]);
+  assert.equal(targeted[3], 'A. Rao.');
+  const makeRun = (textContent, italic) => ({
+    getElementsByTagNameNS(ns, name) {
+      if (name === 't') return [{textContent}];
+      if (name === 'i' && italic) return [{getAttributeNS: () => '1'}];
+      return [];
+    }
+  });
+  const runs = [makeRun('Road safety, ', false), makeRun('IEEE Access', true)];
+  const paragraph = {getElementsByTagNameNS: (ns, name) => name === 'r' ? runs : []};
+  scope.DOMParser = class {
+    parseFromString() {
+      return {
+        getElementsByTagName: () => [],
+        getElementsByTagNameNS: (ns, name) => name === 'body' ?
+          [{getElementsByTagNameNS: () => [paragraph]}] : []
+      };
+    }
+  };
+  const fast = scope.directItalics('<xml/>', 'Road safety, IEEE Access');
+  assert.deepEqual(Array.from(fast), [...Array(13).fill(false), ...Array(11).fill(true)]);
+  assert.equal(scope.directItalics('<xml/>', 'Changed text'), null);
+  assert.equal(targeted[5].text, 'B. Das.');
   assert.equal(scope.matchesFilter({findings: [{severity: 'warning'}]}, 'extraction'), false);
   assert.equal(scope.matchesFilter({extraction: {review: ['Check title']}}, 'extraction'), true);
   assert.equal(scope.matchesFilter({extraction: {review: []}}, 'extraction'), false);
@@ -124,6 +264,21 @@ test('scan reads italics only within References and preserves Word paragraph ind
   for (const search_status of ['unconfirmed', 'unavailable', 'insufficient_fields']) {
     assert.match(scope.searchLabel({search_status}), /No DOI will be added/);
   }
+  const selected = [];
+  const live = ['A citation (Rao, 2024)', 'References', 'A. Rao. 2024. Road safety.']
+    .map((text, index) => ({text, select() { selected.push(index); }}));
+  scope.Word = {run: async callback => callback({
+    document: {body: {paragraphs: {items: live, load() {}}}}, async sync() {}
+  })};
+  scope.verifiedParagraph = (items, ref) => items[ref.paragraph_index];
+  vm.runInContext(`lastScan = {body: ["A citation (Rao, 2024)"], references: [
+    {text: "A. Rao. 2024. Road safety.", paragraph_index: 2}]};`, scope);
+  const currentRef = vm.runInContext('lastScan.references[0]', scope);
+  await scope.locateCitation({paragraph: 0});
+  await scope.returnToReference(currentRef);
+  await scope.locateCitation({paragraph: 0});
+  await scope.returnToReference(currentRef);
+  assert.deepEqual(selected, [0, 2, 0, 2]);
 });
 
 test('the pane switches engines between scans and keeps Crossref opt-in', async () => {
@@ -155,11 +310,11 @@ test('the pane switches engines between scans and keeps Crossref opt-in', async 
     select.value = model;
     select.change();
     assert.equal(elements.get('online').checked, false);
-    assert.equal(elements.get('mode').textContent, 'Offline');
+    assert.equal(elements.get('mode').textContent, 'Crossref off');
     if (model === 'deep') {
       elements.get('online').checked = true;
       elements.get('online').change();
-      assert.equal(elements.get('mode').textContent, 'Crossref');
+      assert.equal(elements.get('mode').textContent, 'Crossref on');
     }
     const data = {references: [{text: 'reference', findings: []}], summary: {warnings: 0}};
     await scope.extractReferences(data);
@@ -233,7 +388,7 @@ test('review markup has one owner, preserves editor annotations and clears track
   await assert.rejects(scope.applyReviewMarkup([{...refs[0], text: 'old scan'}]), /Rescan/);
 });
 
-test('markup anchors missing punctuation and explains findings that cannot be located', () => {
+test('markup anchors punctuation and locates a repeated finding by its scanned offset', () => {
   const scope = vm.createContext({});
   vm.runInContext(readFileSync('addin/word/review.js', 'utf8'), scope);
   const text = 'Alpha Beta Beta';
@@ -241,8 +396,12 @@ test('markup anchors missing punctuation and explains findings that cannot be lo
   const ambiguous = {start: 6, end: 10, severity: 'error'};
   const noLocation = {start: null, end: null, severity: 'warning'};
   const planned = scope.planHighlights({text, findings: [missing, ambiguous, noLocation]});
-  assert.equal(planned.length, 1);
+  assert.equal(planned.length, 2);
   assert.equal(planned[0].text, 'Alpha');
-  assert.match(ambiguous.markupStatus, /more than once/);
-  assert.match(noLocation.markupStatus, /No precise text/);
+  assert.equal(planned[1].text, 'Beta');
+  const matches = [{text: 'Beta'}, {text: 'Beta'}];
+  assert.equal(scope.matchingHighlightRange({text}, planned[1], matches), matches[0]);
+  assert.equal(scope.matchingHighlightRange({text}, {...planned[1], start: 11}, matches), matches[1]);
+  assert.equal(scope.matchingHighlightRange({text}, planned[1], matches.slice(0, 1)), null);
+  assert.match(noLocation.markupStatus, /sidebar/);
 });

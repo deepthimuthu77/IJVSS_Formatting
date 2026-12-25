@@ -56,6 +56,8 @@ def supported(text, fields, work):
     article = str(work.get('article-number') or '')
     single = (article and article.isdigit() and article == fields.get('pages')
               and work.get('type') == 'journal-article' and not work.get('page'))
+    single_page = (work.get('type') == 'journal-article' and str(work.get('page') or '').isdigit()
+                   and str(work['page']) == fields.get('pages'))
     for field, name in (('volume', 'volume'), ('issue', 'issue'),
                         ('pages', 'article-number' if single else 'page')):
         value = fields.get(field)
@@ -64,7 +66,7 @@ def supported(text, fields, work):
     if work.get('type') not in ('journal-article', 'proceedings-article'):
         return False
     span = re.fullmatch(r'([0-9]{1,7})[-\u2013]([0-9]{1,7})', fields.get('pages') or '')
-    if not single and (not span or int(span[1]) >= int(span[2])):
+    if not single and not single_page and (not span or int(span[1]) >= int(span[2])):
         return False
     volume = fields.get('volume') or ''
     issue = fields.get('issue') or ''
@@ -75,9 +77,11 @@ def supported(text, fields, work):
         tail += r'\s*[,;:.]\s*'
     if single:
         tail += r'(?:art(?:icle)?\.?\s*no\.?\s*)?' + re.escape(article)
+    elif single_page:
+        tail += re.escape(str(work['page']))
     else:
         tail += span[1] + r'\s*[-\u2013]\s*' + span[2]
-    suffix = re.search(r'[,;]\s*' + tail + r'\.?\s*$', body, re.I)
+    suffix = re.search(r'[,;]\s*' + tail + r'[.,]?\s*$', body, re.I)
     return bool(suffix and key(body[:suffix.start()]) == key(fields['title']) + key(venue))
 
 

@@ -23,6 +23,7 @@
 .word .checkpoint { font-size: .76rem; }
 .word .pane-header .brand span { display: none; }
 .latest-review { padding: 12px; border-radius: 10px; background: var(--wash); margin-bottom: 16px; }
+.word .latest-review { padding: 9px 10px; margin: 8px 0; font-size: .8rem; line-height: 1.4; }
 .word.reviewing .latest-review { display: none; }
 #welcome[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #welcome {

@@ -11,16 +11,17 @@ from urllib.parse import quote
 
 from .verification.crossref_verify import API, cached_request
 from .parsing.doi import find_doi
-from .parsing.general_parser import parse
+from .parsing.general_parser import parse, parse_authors
 from .parsing.grobid import PORTS, extract
 from .parsing.structure import structure
 from .formatting.templates import plan_reference
+from .formatting.check import journal_span
 from .formatting.operations import glassbox, inspect_text
-from .verification.publication import attach_publication, comparison
+from .verification.publication import attach_publication, comparison, publication
 from .verification.reconcile import key, reconcile
 from .verification.review_fields import review_fields
 from .verification.routing import route_review
-from .verification.title_search import assess, query_title, search, search_warning
+from .verification.title_search import assess, identity, query_title, search, search_warning, supported_source
 
 
 LOOKUP_MESSAGES = {
@@ -74,13 +75,25 @@ def combine(text, reader, model, work):
     fields.setdefault('authors', [])
     layout = structure(text, reader)
     literal = layout['fields']
+    shortened = re.fullmatch(r'(.+?)[,\s]+et\.?\s+al', literal.get('authors', ''), re.I)
+    if shortened and not fields['authors']:
+        fields['authors'] = parse_authors(shortened[1]) or []
     # A labelled issue can be mistaken for the whole venue and volume.
-    if layout['kind'] in ('journal', 'article') and re.search(
-            r'\b(?:vol(?:ume)?|issue|no)\b', literal['numbers'], re.I):
+    if layout['kind'] in ('journal', 'article') and (
+            'locator' not in literal or shortened or re.search(
+                r'\b(?:vol(?:ume)?|issue|no)\b', literal['numbers'], re.I)):
         fields.update(title=literal['title'], venue=literal['journal'],
-                      volume=literal['volume'], issue=literal.get('issue'), pages=literal['pages'])
+                      volume=literal['volume'], issue=literal.get('issue'), pages=literal.get('pages'))
+        if shortened:
+            fields['authors'] = parse_authors(shortened[1]) or fields['authors']
     if layout['kind'] == 'book' and literal.get('isbn'):
         fields.update(title=literal['title'], venue=None, pages=literal.get('pages'))
+    if layout['kind'] == 'book-chapter':
+        fields.update(title=literal['title'], venue=literal['container'])
+        if parsed := parse_authors(literal['authors']):
+            fields['authors'] = parsed
+    if layout['kind'] == 'conference' and literal.get('paper_id'):
+        fields.update(title=literal['title'], venue=literal['conference'])
     row = reconcile(text, fields, work, layout=layout)
     row['layout'] = layout
     states = row['decisions']
@@ -107,7 +120,12 @@ def combine(text, reader, model, work):
             if row['applicability'].get(name) == 'optional':
                 row['applicability'][name] = 'unresolved'
 
-    if row['doi_status'] != 'matched':
+    anchored_journal = (layout['kind'] in ('journal', 'article')
+                        and key(literal['title']) == key(fields.get('title'))
+                        and key(literal['journal']) == key(fields.get('venue'))
+                        and (journal_span(text) == tuple(layout['spans']['journal'])
+                             or 'locator' not in literal))
+    if row['doi_status'] != 'matched' and not anchored_journal:
         agrees = row['agreement']
         if (weak and not (agrees.get('title') and agrees.get('venue'))
                 or not weak and (agrees.get('title') is False or agrees.get('venue') is False)):
@@ -165,7 +183,7 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
     pending = {}
     failures = {}
     transport_errors = 0
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool, ThreadPoolExecutor(max_workers=2) as parsers:
         for index, text in enumerate(texts):
             reader = parse(text)
             if re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]', text):
@@ -179,8 +197,13 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 doi = None
             if online and doi and doi not in pending:
                 pending[doi] = pool.submit(lookup, doi, cache, explain=True)
+            task = None if engine == 'local' else parsers.submit(extract, text, engine)
+            results.append((text, reader, task, doi))
+        for index, (text, reader, task, doi) in enumerate(results):
+            if task is None:
+                continue
             try:
-                fields = None if engine == 'local' else extract(text, engine)
+                fields = task.result()
             except (ET.ParseError, HTTPError, ValueError):
                 fields = None
                 failures[index] = 'GROBID could not parse this reference. Check the local reading.'
@@ -188,7 +211,7 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 fields = None
                 transport_errors += 1
                 failures[index] = 'GROBID unavailable for this reference. Retry the scan.'
-            results.append((text, reader, fields, doi))
+            results[index] = (text, reader, fields, doi)
         if transport_errors == len(texts):
             raise ConnectionError(f'GROBID {engine} unavailable. Start its local service '
                                   'or select the local parser.')
@@ -198,10 +221,40 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                 for text, reader, fields, doi in results]
     if online and search_titles:
         searches = {}
+        matched_candidates = {}
         for index, (text, row) in enumerate(zip(texts, rows)):
             if index in failures:
                 continue
             title = query_title(row)
+            if row['doi_status'] == 'conflict' or (row['doi_status'] == 'unavailable'
+                    and replies.get(results[index][3]) == 'not_found'):
+                # Search the printed title independently, never the conflicting provider title.
+                token = find_doi(text)
+                layout = row['layout']
+                if not token or not token.identifier or layout['kind'] != 'journal':
+                    continue
+                if 'Multiple DOI candidates' in row['review'] or 'Check printed DOI boundaries' in row['review']:
+                    continue
+                printed = layout['fields']
+                fields = dict(row['fields'], title=printed['title'], venue=printed['journal'],
+                              volume=printed['volume'], issue=printed.get('issue'), pages=printed.get('pages'))
+                title = query_title({'fields': dict(fields, doi=None), 'doi_status': 'no_doi'})
+                if not title or len(key(title)) < 20 or not fields['pages']:
+                    continue
+                if title not in searches:
+                    searches[title] = search(title, cache)
+                works = searches[title]
+                if not isinstance(works, list) or not all(valid_work(w) for w in works[:5]):
+                    continue
+                body = text[:token.start].rstrip()
+                candidates = [w for w in works[:5] if identity(fields, w)]
+                if len(candidates) == 1:
+                    candidate = candidates[0]
+                    if (candidate['DOI'].casefold() != token.identifier.casefold()
+                            and publication(candidate)['status'] == 'none_reported'
+                            and supported_source(body, {'fields': fields, 'layout': layout}, candidate)):
+                        row['replacement_doi'] = candidate['DOI']
+                continue
             if find_doi(text) or row['decisions']['doi'] != 'no_doi':
                 continue
             layout = row['layout']
@@ -221,6 +274,9 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
                     row['search_status'] = 'invalid_response'
                 else:
                     assess(text, row, works)
+                    if row.get('candidate_doi'):
+                        matched_candidates[index] = next(
+                            w for w in works if w['DOI'] == row['candidate_doi'])
             else:
                 row['search_status'] = 'insufficient_fields'
             if warning := search_warning(row):
@@ -241,6 +297,8 @@ def review(texts, engine, cache, online=False, search_titles=False, *, italics=N
             row['extraction_error'] = failures[index]
             row['review'].append(failures[index])
         attach_publication(row, work, online, doi)
+        if row.get('candidate_doi') and online and search_titles:
+            work = work or matched_candidates.get(index)
         row['lookup_enabled'] = online
         if work:
             row['provider_authors'] = [

@@ -28,13 +28,17 @@
 <main inert>
   <div class="pane-header row"><div class="brand"><img src="/icon.svg" alt="" width="28" height="28">RefLint <span>IJVSS</span></div>
     <button class="link" disabled id="account-menu">Local account</button>
-    <span id="mode" class="badge">Offline</span></div>
+    <span id="mode" class="badge">Crossref off</span></div>
   <h1>Reference review</h1>
-  <p class="hint intro">Use a References heading and one citation per paragraph. Scan first, then choose which changes to apply.</p>
-  <button id="start-tour" class="link">Start tutorial</button>
+  <p class="hint intro">Scan the References section, then review suggested changes.</p>
+  <button id="start-tour" class="link help-link">Help and tutorial</button>
   <div class="scan-row">
   <details class="panel controls" id="settings">
-    <summary>Scan settings</summary>
+    <summary>Scan settings <span class="summary-note">Advanced</span></summary>
+    <div id="hosted-access" hidden>
+      <label for="access-key">Editor access key</label>
+      <input id="access-key" type="password" autocomplete="off" spellcheck="false">
+    </div>
     <button id="open-setup" class="link" aria-haspopup="dialog">Guided setup</button>
     <label for="engine" class="label">Reference parser</label>
 <select id="engine">
@@ -66,16 +70,17 @@
   </div>
   <p id="status" role="status">Connecting to Word…</p>
   <div class="word-tools">
-  <details id="markup-tools" class="panel controls" hidden>
-    <summary>Highlights</summary>
+  <button id="revert-edit" hidden disabled>Revert last edit</button>
+  <details id="markup-tools" class="panel controls document-actions" hidden>
+    <summary>Document actions</summary>
     <div class="row">
       <button id="apply" disabled>Apply markup</button>
       <button id="clear-markup" disabled>Clear RefLint markup</button>
     </div>
-    <p class="hint">Red indicates a DOI mismatch, yellow a formatting issue and cyan a review. Clear removes only tracked RefLint highlights.</p>
+    <p class="hint">Red: DOI issue · Yellow: formatting · Cyan: review. Highlights are tracked and removable.</p>
   </details>
-  <details id="corrections" class="panel controls" hidden>
-    <summary>DOI corrections</summary>
+  <details id="corrections" class="panel controls document-actions" hidden>
+    <summary>DOI corrections <span id="doi-count" class="summary-note"></span></summary>
     <p class="hint">This separate online action sends bibliographic queries to Crossref. You approve each correction.</p>
     <button id="lookup-dois" disabled>Find and verify DOIs</button>
     <p id="lookup-status" role="status"></p>
@@ -83,6 +88,7 @@
   </details>
   </div>
   <section id="review-tools" aria-label="Review workspace" hidden>
+  <div id="review-metrics" class="review-metrics" aria-label="Review summary"></div>
   <div class="reading-progress"><button class="link" id="open-session">Session</button><span id="reviewed-count"></span><progress id="reviewed-meter" aria-label="References reviewed"></progress></div>
   <div class="view-bar">
     <div class="view-switch" role="group" aria-label="Review view">
@@ -90,7 +96,7 @@
       <button id="browse" aria-expanded="false" aria-controls="queue summary">List</button>
       <button id="table-view" aria-pressed="false" aria-label="Table view"><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="2"/><path d="M2 8h16M2 12h16M8 8v9"/></svg>Table</button>
     </div>
-    <div id="summary" role="group" aria-label="Filter references"></div>
+    <div class="summary-row"><div id="summary" role="group" aria-label="Filter references"></div><button id="more-filters" class="link" type="button" hidden>More filters</button></div>
   </div>
   <details class="panel controls" id="citation-report" hidden></details>
   <div id="review-feedback" class="row" role="status" hidden></div>
@@ -129,7 +135,7 @@
   <div class="row"><h2 id="session-heading">Review session</h2><button id="close-session" class="link">Close</button></div>
   <div class="row">Review decisions <button id="undo-review" title="Undo review decision" aria-label="Undo review decision" disabled>↶</button>
     <button id="redo-review" title="Redo review decision" aria-label="Redo review decision" disabled>↷</button></div>
-  <p class="hint">For changes to the document, use Word Undo or Redo and then rescan.</p>
+  <p class="hint">Use Revert last edit in this pane to restore the last verified correction.</p>
   <p>Use a separate password to encrypt this portable file and its recovery text. Enter it again before loading either. Device unlock cannot recover a file password.</p>
   <label for="file-password">File password · at least 12 characters</label>
   <input id="file-password" type="password" maxlength="256" autocomplete="off">

@@ -205,7 +205,11 @@ class OperationsTests(unittest.TestCase):
     def test_real_italic_finding_needs_approval(self):
         text = TEXT.replace('Int. J. Mech. Sci.', 'Journal of Physics')
         row = run_check(text, dict(FIELDS, venue='Journal of Physics'), flags=[False] * len(text))
-        self.assertEqual(actions(row)['JOURNAL_ITALICS'], 'approve')
+        self.assertEqual(actions(row)['JOURNAL_ABBREVIATION'], 'approve')
+        operation = next(op for op in row['glassbox']['operations']
+                         if op['rule'] == 'JOURNAL_ABBREVIATION')
+        self.assertEqual(operation['change']['replacement'], 'J. Phys.')
+        self.assertTrue(operation['change']['italic'])
         self.assertTrue(row['glassbox']['formatting_review'])
         self.assertFalse(row['glassbox']['verification'])
         with self.assertRaises(ValueError):

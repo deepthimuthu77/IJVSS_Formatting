@@ -24,7 +24,12 @@ async function jumpToReference(ref, snippet, ticket) {
   });
 }
 
+let lastWordEdit = null;
+const revertButton = document.getElementById('revert-edit');
+
 function updateActions() {
+  revertButton.hidden = !lastWordEdit;
+  revertButton.disabled = working || !lastScan || !lastWordEdit;
   if (working) statusLine.classList.remove('success');
   document.getElementById('auto-minor').disabled = working;
   document.getElementById('review-tools').inert = working;
@@ -52,7 +57,7 @@ function safeWordContent(xml, singleRun) {
   if (!runs.length || (singleRun && runs.length !== 1)) return false;
   if (['rPrChange', 'pPrChange', 'vanish', 'webHidden'].some(name =>
     paragraphs[0].getElementsByTagNameNS(ns, name).length)) return false;
-  return Array.from(paragraphs[0].children).every(n => ['r', 'pPr'].includes(n.localName) ||
+  return Array.from(paragraphs[0].children).every(n => ['r', 'pPr', 'proofErr'].includes(n.localName) ||
     (!singleRun && n.localName === 'hyperlink' && Array.from(n.children).every(r => r.localName === 'r'))) &&
     Array.from(runs).every(run => Array.from(run.children).every(n => ['t', 'rPr'].includes(n.localName)));
 }
@@ -168,11 +173,29 @@ function locateWordEdit(entry) {
     throw new Error('The Word link changed. Check the destination and rescan.');
   }
   if (!matches) return;
-  if (matches.items.length !== 1 || matches.items[0].text !== proposal.before) {
-    throw new Error('Word could not locate the text uniquely. Review this correction manually.');
+  const candidates = matches.items;
+  let chosen = null;
+  if (Number.isInteger(proposal.anchor_start)) {
+    // Word can find the same literal several times. Use the position recorded by
+    // the rule only when Word and the scanned paragraph agree on every occurrence.
+    const positions = [];
+    let offset = 0;
+    while ((offset = proposal.reference_text.indexOf(proposal.before, offset)) !== -1) {
+      positions.push(offset);
+      offset++;
+    }
+    const index = positions.indexOf(proposal.anchor_start);
+    if (index >= 0 && positions.length === candidates.length &&
+        candidates.every(match => match.text === proposal.before)) chosen = candidates[index];
+  } else if (candidates.length === 1 && candidates[0].text === proposal.before) chosen = candidates[0];
+  if (!chosen) {
+    throw new Error(candidates.length ?
+      'Word found several possible locations for this edit. Review it manually.' :
+      'Word could not find the exact text for this edit. Rescan and try again.');
   }
-  entry.target = matches.items[0];
+  entry.target = chosen;
   entry.fragment = entry.target.getOoxml();
+  entry.target.font?.load('italic');
 }
 
 function checkWordFragment({proposal, whole, fragment}) {
@@ -226,13 +249,15 @@ async function writeWordEdits(proposals, onWrite) {
       await context.sync();
       for (const entry of entries) {
         checkWordFragment(entry);
-        ready.push({proposal: entry.proposal, target: entry.target, paragraph: entry.paragraph});
+        ready.push({proposal: entry.proposal, target: entry.target, paragraph: entry.paragraph,
+          original: entry.whole.value, fragment: entry.fragment?.value,
+          originalItalic: entry.target?.font?.italic});
       }
     }
     paragraphs.load('items/text');
     await context.sync();
     for (const p of proposals) wordTarget(paragraphs, p);
-    onWrite?.();
+    onWrite?.(ready);
     for (const entry of ready) insertWordEdit(entry);
     await context.sync();
   });
@@ -243,8 +268,27 @@ function applyCorrection(proposal) {
 }
 
 function wordProposal(ref, op) {
+  let before = op.edit?.before ?? op.original;
+  let after = op.edit?.after ?? op.change.replacement;
+  const editStart = op.change?.start;
+  const editOffset = Number.isInteger(editStart) ? Array.from(ref.text).slice(0, editStart).join('').length : -1;
+  let anchorStart = typeof before === 'string' && editOffset >= 0 ?
+    ref.text.lastIndexOf(before, editOffset) : -1;
+  if (op.rule === 'TITLE_SEPARATOR' && editOffset > 0 &&
+      /^[.;,] +$/.test(before || '') && /^[.;,] +$/.test(after || '') &&
+      before.slice(1) === after.slice(1) && ref.text.slice(editOffset, editOffset + before.length) === before) {
+    // Word's search does not reliably locate punctuation alone. Anchor to the
+    // preceding title word, leaving the existing space and italic venue intact.
+    const word = /[^\s.,;]+$/u.exec(ref.text.slice(0, editOffset))?.[0];
+    if (word) {
+      before = word + before[0];
+      after = word + after[0];
+      anchorStart = editOffset - word.length;
+    }
+  }
   return {paragraph_index: ref.paragraph_index, reference_text: ref.text, links: ref.links,
-    before: op.edit?.before ?? op.original, after: op.edit?.after ?? op.change.replacement,
+    before, anchor_start: anchorStart >= 0 && editOffset < anchorStart + before.length ? anchorStart : null,
+    after,
     url: op.change.url, previous_url: op.change.previous_url, italic: op.change.italic};
 }
 
@@ -254,7 +298,7 @@ function wordBatchPlan({ref, ops}) {
   }
   const proposals = ops.map(op => wordProposal(ref, op));
   // Word searches sometimes use an expanded anchor around a punctuation change.
-  const start = p => p.before ? ref.text.indexOf(p.before) : ref.text.length;
+  const start = p => p.before ? (p.anchor_start ?? ref.text.indexOf(p.before)) : ref.text.length;
   proposals.sort((a, b) => start(b) - start(a));
   let limit = Infinity;
   for (const p of proposals) {
@@ -269,21 +313,201 @@ function wordBatchPlan({ref, ops}) {
   return {ref, proposals, parts};
 }
 
-function checkWordResult({ref, proposals, parts}) {
+function paragraphSignature(xml, text) {
+  if (!safeWordContent(xml, false)) return null;
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const p = doc.getElementsByTagNameNS('*', 'body')[0].getElementsByTagNameNS('*', 'p')[0];
+  const normalized = value => value.trim().replace(/\s+/gu, ' ');
+  if (normalized(p.textContent) !== normalized(text)) return null;
+  // Word can regenerate spelling markers without changing the document.
+  for (const marker of Array.from(p.getElementsByTagNameNS('*', 'proofErr'))) marker.remove();
+  // Word regenerates revision IDs and hyperlink relationship IDs on each read.
+  const relationships = new Map(Array.from(doc.getElementsByTagNameNS('*', 'Relationship'),
+    rel => [rel.getAttribute('Id'), rel.getAttribute('Target')]));
+  function properties(node) {
+    const attrs = Array.from(node.attributes)
+      .filter(attr => !attr.localName.startsWith('rsid') && !['paraId', 'textId'].includes(attr.localName)
+        && attr.prefix !== 'xmlns' && attr.name !== 'xmlns')
+      .map(attr => [attr.localName, node.localName === 'hyperlink' && attr.localName === 'id'
+        ? relationships.get(attr.value) : attr.value]).sort();
+    return [node.localName, attrs, Array.from(node.children, properties)];
+  }
+  const runs = [];
+  for (const run of p.getElementsByTagNameNS('*', 'r')) {
+    const style = JSON.stringify([Array.from(run.children).filter(n => n.localName === 'rPr').map(properties),
+      run.parentElement.localName === 'hyperlink' ? properties(run.parentElement).slice(0, 2) : null]);
+    const previous = runs.at(-1);
+    if (previous?.style === style) previous.text += run.textContent;
+    else runs.push({style, text: run.textContent});
+  }
+  return JSON.stringify([Array.from(p.children).filter(n => n.localName === 'pPr').map(properties),
+    runs, wordLinks(xml)]);
+}
+
+function reverseRanges(plan, ref, range) {
+  // Restore only the edited runs. Replacing a whole paragraph can collapse
+  // nonbreaking spaces and change the paragraph's numbering in Word Web.
+  if (!plan.fragments?.length) return null;
+  const targets = [];
+  for (const {proposal, fragment, originalItalic} of plan.fragments) {
+    const expected = proposal.after ?? proposal.before;
+    if (!expected) return null;
+    const pattern = expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/gu, '\\s+');
+    const found = Array.from(ref.text.matchAll(new RegExp(pattern, 'gu')));
+    if (found.length !== 1) return null;
+    const text = found[0][0];
+    if (!text || text.length > 250 || text.includes('^') || !fragment ||
+        proposal.url || !safeWordContent(fragment, false) ||
+        ref.text.indexOf(text) < 0 || ref.text.indexOf(text) !== ref.text.lastIndexOf(text)) {
+      return null;
+    }
+    const matches = range.search(text, {matchCase: true, matchWildcards: false});
+    matches.load('items/text');
+    targets.push({text, fragment, matches, proposal, originalItalic});
+  }
+  return targets;
+}
+
+async function readEditSnapshots(plans, restore = false) {
+  return Word.run(async context => {
+    const paragraphs = context.document.body.paragraphs;
+    paragraphs.load('items/text');
+    await context.sync();
+    const entries = plans.map(plan => {
+      const ref = lastScan.references[plan.ref.reference_number - 1];
+      const paragraph = ref && verifiedParagraph(paragraphs.items, ref);
+      if (!paragraph || ref.paragraph_index !== plan.ref.paragraph_index) {
+        throw new Error('The reference moved or changed. Rescan before editing.');
+      }
+      const range = paragraph.getRange('Content');
+      return {plan, ref, range, xml: range.getOoxml()};
+    });
+    await context.sync();
+    for (const {plan, ref, xml} of entries) {
+      const signature = paragraphSignature(xml.value, ref.text);
+      if (!signature || (restore && signature !== plan.saved)) {
+        throw new Error('Word content or formatting changed. Review the reference before restoring it.');
+      }
+      if (!restore) plan.saved = signature;
+    }
+    if (restore) {
+      for (const entry of entries) {
+        entry.targets = reverseRanges(entry.plan, entry.ref, entry.range);
+      }
+      if (entries.some(entry => entry.targets)) await context.sync();
+      for (const {targets} of entries) {
+        if (targets?.some(({matches, text}) => matches.items.length !== 1 || matches.items[0].text !== text)) {
+          throw new Error('Word could not locate the edited text uniquely. Check the reference before restoring it.');
+        }
+      }
+      for (const {plan, range, targets} of entries.reverse()) {
+        if (!targets) range.insertOoxml(plan.original, Word.InsertLocation.replace);
+        else for (const {matches, fragment, proposal, originalItalic} of targets) {
+          const target = matches.items[0];
+          if (typeof originalItalic !== 'boolean') {
+            target.insertOoxml(fragment, Word.InsertLocation.replace);
+          } else {
+            const restored = proposal.after == null ? target :
+              target.insertText(proposal.before, Word.InsertLocation.replace);
+            restored.font.italic = originalItalic;
+          }
+        }
+      }
+      await context.sync();
+      // Word's word-range reader can return null on mixed runs. Compare the
+      // restored paragraph XML directly, including run styles and link targets.
+      for (const entry of entries) {
+        entry.xml = entry.range.getOoxml();
+      }
+      await context.sync();
+      for (const {plan, xml} of entries) {
+        const original = paragraphSignature(plan.original, plan.ref.text);
+        plan.restoredExactly = Boolean(original && original === paragraphSignature(xml.value, plan.ref.text));
+      }
+    }
+  });
+}
+
+revertButton.addEventListener('click', async () => {
+  if (working || !lastWordEdit || !lastScan) return;
+  const plans = lastWordEdit;
+  const dialog = document.createElement('dialog');
+  const message = document.createElement('p');
+  message.textContent = 'Restore the previous text, formatting and links for ' + plans.length + ' reference(s)?';
+  const cancel = control('Cancel', () => dialog.close('cancel'));
+  const restore = control('Restore in Word', () => dialog.close('restore'), 'primary');
+  dialog.append(message, cancel, restore);
+  document.body.append(dialog);
+  const accepted = await new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'restore'), {once: true});
+    dialog.showModal();
+  });
+  dialog.remove();
+  if (!accepted || working || lastWordEdit !== plans || !lastScan) return;
+  working = true;
+  updateActions();
+  let restoring = false;
+  try {
+    if (hasMarkup()) await clearReviewMarkup();
+    statusLine.textContent = 'Checking the last edit…';
+    restoring = true;
+    await readEditSnapshots(plans, true);
+    lastWordEdit = null;
+    const numbers = plans.map(plan => plan.ref.reference_number);
+    await rescanEditedReferences(numbers, numbers[0]);
+    const verified = plans.every(({ref, restoredExactly}) => {
+      const actual = lastScan?.references[ref.reference_number - 1];
+      return actual?.paragraph_index === ref.paragraph_index &&
+        sameRestoredReference(ref, actual, restoredExactly);
+    });
+    statusLine.textContent = verified ? 'Reverted and checked the last edit.' :
+      'Check the restored text and formatting in Word. Verification was incomplete.';
+    clearFeedback();
+  } catch (error) {
+    statusLine.textContent = error.message;
+    if (restoring) lastWordEdit = null;
+  } finally {
+    working = false;
+    updateActions();
+  }
+});
+
+function sameRestoredReference(original, restored, restoredExactly = false) {
+  const normalize = text => text.trim().replace(/\s+/gu, ' ');
+  if (normalize(original.text) !== normalize(restored.text) ||
+      JSON.stringify(original.links) !== JSON.stringify(restored.links)) return false;
+  const visible = ref => Array.from(ref.text).flatMap((char, index) =>
+    /\s/u.test(char) ? [] : [ref.italics?.[index]]);
+  const expected = visible(original);
+  const actual = visible(restored);
+  return expected.every((flag, index) => {
+    const current = actual[index];
+    if (typeof flag !== 'boolean' || typeof current !== 'boolean') return restoredExactly;
+    return flag === current;
+  });
+}
+
+function checkWordResult({ref, proposals, parts}, verifyFormatting = true) {
   const actual = lastScan.references[ref.reference_number - 1];
+  // Word can add spaces at run boundaries. Keep word boundaries and punctuation exact.
+  const normalized = text => text.trim().replace(/\s+/gu, ' ');
   if (!actual || actual.paragraph_index !== ref.paragraph_index ||
-      actual.text !== parts.map(part => part.text).join('').trim()) return false;
+      normalized(actual.text) !== normalized(parts.map(part => part.text).join(''))) return false;
   const links = [...(ref.links || [])];
   for (const proposal of proposals) {
     if (proposal.previous_url) links[links.indexOf(proposal.previous_url)] = proposal.url;
     else if (proposal.url) links.push(proposal.url);
   }
   if (JSON.stringify(links) !== JSON.stringify(actual.links || [])) return false;
+  if (!verifyFormatting) return true;
+  const positions = Array.from(actual.text, (char, index) => /\s/u.test(char) ? null : index)
+    .filter(index => index !== null);
   let i = 0;
   for (const part of parts) {
     for (const char of part.text) {
-      if (!/\s/u.test(char) && typeof part.italic === 'boolean' && actual.italics?.[i] !== part.italic) return false;
-      i++;
+      if (/\s/u.test(char)) continue;
+      const flag = actual.italics?.[positions[i++]];
+      if (typeof part.italic === 'boolean' && flag !== part.italic) return false;
     }
   }
   return true;
@@ -300,7 +524,16 @@ async function applyWordBatch(batch, advance) {
   try {
     plans = batch.map(wordBatchPlan);
     if (canMarkup && hasMarkup()) await clearReviewMarkup();
-    await writeWordEdits(plans.flatMap(item => item.proposals), () => {
+    await writeWordEdits(plans.flatMap(item => item.proposals), entries => {
+      lastWordEdit = null;
+      for (const plan of plans) {
+        const entry = entries.find(item => item.proposal.paragraph_index === plan.ref.paragraph_index);
+        if (entry && paragraphSignature(entry.original, plan.ref.text)) {
+          plan.original = entry.original;
+          plan.fragments = entries.filter(item => item.proposal.paragraph_index === plan.ref.paragraph_index)
+            .map(({proposal, fragment, originalItalic}) => ({proposal, fragment, originalItalic}));
+        }
+      }
       writing = true;
       statusLine.textContent = 'Applying ' + counts(batch) + '…';
     });
@@ -311,6 +544,7 @@ async function applyWordBatch(batch, advance) {
     updateActions();
   }
   if (!writing) {
+    statusLine.textContent = 'Word stopped before making changes.';
     feedback('No edits applied. ' + error.message);
     byId('review-feedback').scrollIntoView({block: 'nearest'});
     return;
@@ -322,33 +556,31 @@ async function applyWordBatch(batch, advance) {
   }
   if (table) changeView(true);
   const failed = plans.find(plan => !checkWordResult(plan));
+  if (!error && plans.every(plan => plan.original && checkWordResult(plan, false))) {
+    try {
+      await readEditSnapshots(plans);
+      lastWordEdit = plans;
+    } catch {
+      lastWordEdit = null;
+    }
+  }
+  updateActions();
   if (error || failed) {
-    feedback('Check ' + (failed ? 'reference ' + failed.ref.reference_number : 'the changes') +
+    feedback(lastWordEdit ? 'Word saved the text and links. Check the formatting or use Revert last edit.' :
+      'Check ' + (failed ? 'reference ' + failed.ref.reference_number : 'the changes') +
       ' in Word. Some edits may have applied. Use Word Undo if needed.');
   } else {
-    feedback('Applied and checked ' + counts(batch) + '.');
+    feedback('Applied and checked ' + counts(batch) + '.' +
+      (lastWordEdit ? '' : ' Word could not prepare a safe reversal for this edit.'));
   }
   if (failed || !table) openReference((failed?.ref || resume).reference_number - 1);
   else byId('review-feedback').scrollIntoView({block: 'nearest'});
 }
 
 async function applyWordOperation(ref, op) {
-  if (working || !op.change || !lastScan?.references.includes(ref)) return;
-  working = true;
-  updateActions();
-  try {
-    if (canMarkup && hasMarkup()) await clearReviewMarkup();
-    await applyCorrection(wordProposal(ref, op));
-  } catch (error) {
-    statusLine.textContent = error.message;
-    statusLine.tabIndex = -1;
-    statusLine.focus();
-    return;
-  } finally {
-    working = false;
-    updateActions();
-  }
-  await rescanEditedReferences([ref.reference_number], ref.reference_number);
+  if (!op.change) return;
+  clearFeedback();
+  await applyWordBatch([{ref, ops: [op]}], false);
 }
 
 function renderProposals(items) {
@@ -403,7 +635,7 @@ lookupButton?.addEventListener('click', async () => {
       const batch = lastScan.references.slice(offset, offset + 20);
       lookupStatus.textContent = 'Checking DOIs ' + (offset + 1) + '–' + (offset + batch.length) +
         ' of ' + lastScan.references.length + '…';
-      const response = await fetch((window.REFLINT_API_BASE || '') + '/proposals', {
+      const response = await referenceRequest('/proposals', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({references: batch.map(ref => ({
           text: ref.text, links: ref.links, paragraph_index: ref.paragraph_index, reference_number: ref.reference_number,
@@ -466,7 +698,89 @@ async function locateCitation(issue) {
   } catch { feedback('Word could not locate this citation. Rescan the document.'); }
 }
 
-async function readReferences(context) {
+async function returnToReference(ref) {
+  if (!lastScan?.references.includes(ref)) {
+    feedback('This reference changed. Scan the document again.');
+    return;
+  }
+  try {
+    await jumpToReference(ref);
+  } catch (error) {
+    feedback(error.message);
+  }
+}
+
+// Word can return the full paragraph in one request. Fall back to word ranges
+// when the XML cannot establish the effective italics or the exact text.
+function directItalics(xml, expected) {
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const body = doc.getElementsByTagNameNS(ns, 'body')[0];
+  const paragraphs = body?.getElementsByTagNameNS(ns, 'p');
+  if (paragraphs?.length !== 1 || doc.getElementsByTagName('parsererror').length) return null;
+  const paragraph = paragraphs[0];
+  if (['rStyle', 'rPrChange', 'pPrChange', 'iCs', 'vanish', 'del', 'ins', 'fldChar', 'instrText'].some(tag =>
+    paragraph.getElementsByTagNameNS(ns, tag).length)) return null;
+  for (const style of doc.getElementsByTagNameNS(ns, 'styles')) {
+    if (style.getElementsByTagNameNS(ns, 'i').length) return null;
+  }
+  if (paragraph.getElementsByTagNameNS(ns, 'pPr')[0]?.getElementsByTagNameNS(ns, 'i').length) return null;
+  let text = '';
+  const flags = [];
+  for (const run of paragraph.getElementsByTagNameNS(ns, 'r')) {
+    const value = Array.from(run.getElementsByTagNameNS(ns, 't'), t => t.textContent).join('');
+    const italic = run.getElementsByTagNameNS(ns, 'i')[0];
+    const active = !!italic && !['0', 'false', 'off'].includes(italic.getAttributeNS(ns, 'val'));
+    text += value;
+    for (const char of value) flags.push(active);
+  }
+  return text === expected ? flags : null;
+}
+
+async function confirmWordFormatting(batch, rows) {
+  const requests = [];
+  const warning = 'Check unreadable italics in Word';
+  for (const [index, ref] of batch.entries()) {
+    const row = rows[index];
+    if (!row.glassbox.verification.includes(warning) || !ref.italics) continue;
+    const field = {journal: 'journal', article: 'journal', conference: 'conference',
+      'book-chapter': 'title', book: 'title', thesis: 'title', report: 'title'}[row.layout?.kind];
+    const span = row.layout?.spans?.[field];
+    if (!span) continue;
+    const [start, end] = span;
+    const text = Array.from(ref.text).slice(start, end).join('');
+    if (!text || text.length > 250 || text.includes('^') || ref.text.indexOf(text) !== ref.text.lastIndexOf(text)) continue;
+    requests.push({ref, row, text, start, end});
+  }
+  if (!requests.length) return;
+  await Word.run(async context => {
+    const paragraphs = context.document.body.paragraphs;
+    paragraphs.load('items/text');
+    await context.sync();
+    for (const request of requests) {
+      const paragraph = verifiedParagraph(paragraphs.items, request.ref);
+      if (!paragraph) continue;
+      request.matches = paragraph.getRange('Content').search(request.text, {matchCase: true, matchWildcards: false});
+      request.matches.load({text: true, font: {italic: true}});
+    }
+    await context.sync();
+    for (const {ref, row, text, start, end, matches} of requests) {
+      const items = matches?.items;
+      if (items?.length !== 1 || items[0].text !== text || items[0].font.italic !== true) continue;
+      if (ref.italics.slice(start, end).some(value => value === false)) continue;
+      ref.italics.fill(true, start, end);
+      const box = row.glassbox;
+      box.verification = box.verification.filter(reason => reason !== warning);
+      box.editorial_reasons = box.editorial_reasons.filter(reason => reason !== warning);
+      box.needs_review = box.formatting_review || box.verification.length > 0;
+      box.needs_action = box.needs_review || box.operations.some(op => op.action === 'preview');
+      box.review_route = !box.needs_review ? null : box.editorial_reasons.length ? 'editorial' : 'verify-only';
+      row.plan.requires_review = box.needs_review;
+    }
+  });
+}
+
+async function readReferences(context, selected = null) {
   const collection = context.document.body.paragraphs;
   collection.load('items/text,items/styleBuiltIn');
   await context.sync();
@@ -491,7 +805,7 @@ async function readReferences(context) {
     if (/^(?:appendi(?:x|ces)|acknowledg(?:e)?ments?|author biographies|ijvss authors checklist|points to check before submission|s\.\s*no\.?|supplement|declarations|funding|conflict of interest)\b/i.test(text.trim())) break;
     paragraphs.push(text);
     if (!text.trim()) continue;
-    ranges.push({index, paragraph});
+    if (!selected || selected.has(index)) ranges.push({index, paragraph});
   }
   if (!ranges.length) return paragraphs;
   const batchSize = 20;
@@ -499,18 +813,23 @@ async function readReferences(context) {
     const batch = ranges.slice(batchStart, batchStart + batchSize);
     statusLine.textContent = `Reading formatting: ${batchStart} of ${ranges.length} reference paragraphs…`;
     for (const entry of batch) {
-      const range = entry.paragraph.getRange('Content');
-      entry.words = range.getTextRanges([' '], false);
-      entry.xml = range.getOoxml?.();
+      entry.range = entry.paragraph.getRange('Content');
+      entry.xml = entry.range.getOoxml?.();
+    }
+    if (batch.some(entry => entry.xml)) await context.sync();
+    for (const entry of batch) {
+      entry.flags = entry.xml && directItalics(entry.xml.value, paragraphs[entry.index]);
+      if (entry.flags) continue;
+      entry.words = entry.range.getTextRanges([' '], false);
       entry.words.load({text: true, font: {italic: true}});
     }
-    await context.sync();
+    if (batch.some(entry => entry.words)) await context.sync();
 
-    for (const {index, words, xml} of batch) {
+    for (const {index, words, xml, flags} of batch) {
       const text = paragraphs[index];
       const italics = new Array(text.length).fill(null);
       let offset = 0;
-      for (const word of words.items) {
+      for (const word of words?.items || []) {
         const wordText = word.text || '';
         if (!wordText) continue;
         const position = text.indexOf(wordText, offset);
@@ -521,7 +840,7 @@ async function readReferences(context) {
       }
       let codeUnit = 0;
       const barriers = xml && !(canMarkup && hasMarkup()) ? wordBarriers(xml.value, text) : [];
-      paragraphs[index] = {text, barriers, links: xml ? wordLinks(xml.value) : null, italics: Array.from(text, char => {
+      paragraphs[index] = {text, barriers, links: xml ? wordLinks(xml.value) : null, italics: flags || Array.from(text, char => {
         const italic = italics[codeUnit];
         codeUnit += char.length;
         return italic;
@@ -559,7 +878,7 @@ async function scanParagraphs(paragraphs) {
     if (!items.length) throw new Error('Reference ' + (offset + 1) + ' is too long. Check the paragraph breaks in Word.');
     statusLine.textContent = 'Checking references ' + (offset + 1) + '–' + (offset + items.length) +
       ' of ' + positions.length + '…';
-    const response = await fetch((window.REFLINT_API_BASE || '') + '/scan', {
+    const response = await referenceRequest('/scan', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: '{"paragraphs":["References",' + items.join(',') + ']}', signal: AbortSignal.timeout(30000)
     });
@@ -584,11 +903,17 @@ async function scanParagraphs(paragraphs) {
 }
 
 function sameScannedParagraph(ref, current) {
+  if (typeof current === 'string') return current.trim() === ref.text;
   if (current.text.trim() !== ref.text) return false;
   const leading = Array.from(current.text).length - Array.from(current.text.trimStart()).length;
   const italics = current.italics?.slice(leading, leading + Array.from(ref.text).length) || [];
   return JSON.stringify(current.links || []) === JSON.stringify(ref.links || []) &&
     JSON.stringify(italics) === JSON.stringify(ref.italics || []);
+}
+
+function referencePositions(paragraphs, firstReferenceIndex) {
+  return paragraphs.flatMap((entry, index) =>
+    index >= firstReferenceIndex && (typeof entry === 'string' ? entry : entry?.text)?.trim() ? [index] : []);
 }
 
 async function rescanEditedReferences(numbers, resume) {
@@ -597,9 +922,12 @@ async function rescanEditedReferences(numbers, resume) {
   working = true;
   updateActions();
   try {
-    const paragraphs = await Word.run(readReferences);
     const changed = new Set(numbers);
-    const positions = paragraphs.flatMap((entry, index) => entry?.text?.trim() ? [index] : []);
+    const selected = new Set(previous.references.filter(ref => changed.has(ref.reference_number))
+      .map(ref => ref.paragraph_index));
+    const paragraphs = await Word.run(context => readReferences(context, selected));
+    const firstReferenceIndex = previous.references[0]?.paragraph_index ?? paragraphs.length;
+    const positions = referencePositions(paragraphs, firstReferenceIndex);
     if (positions.length !== previous.references.length ||
         JSON.stringify(paragraphs.body) !== JSON.stringify(previous.body) ||
         previous.references.some((ref, index) =>
@@ -616,6 +944,12 @@ async function rescanEditedReferences(numbers, resume) {
       const part = await scanParagraphs(['References', current]);
       const ref = part.references[0];
       if (engine.value) await extractReferences(part, ['', current]);
+      if (ref.reference_type === 'unknown' && old.reference_type !== 'unknown' &&
+          ref.extraction?.doi_status === 'matched' && ref.extraction?.fields?.doi &&
+          ref.extraction.fields.doi === old.extraction?.fields?.doi) {
+        ref.reference_type = old.reference_type;
+        ref.reference_type_source = old.reference_type_source;
+      }
       ref.paragraph_index = old.paragraph_index;
       ref.reference_number = number;
       ref.barriers = current.barriers;
@@ -761,7 +1095,8 @@ applyButton?.addEventListener('click', async () => {
     render();
     statusLine.textContent = [
       `Added ${result.highlights} highlights.`,
-      result.skipped ? `${result.skipped} findings could not be highlighted. Open a reference below for details.` : ''
+      result.sidebarOnly ? `${result.sidebarOnly} checks have no exact text span and remain in the sidebar.` : '',
+      result.skipped ? `${result.skipped} located findings need a manual check. Open a reference below for details.` : ''
     ].filter(Boolean).join(' ');
   } catch (error) {
     statusLine.textContent = error.message;

@@ -5,6 +5,8 @@ Offsets are half-open Unicode code point offsets into the unaltered text.
 
 import re
 
+from ..formatting.check import JOURNAL_TERM_ABBREVIATIONS
+
 
 LETTER = r"[^\W\d_]"
 YEAR = re.compile(r"(?<!\d)(?:1\s*[89]|2\s*0)\s*\d\s*\d(?!\d)")
@@ -45,7 +47,9 @@ PUBLISHER = re.compile(
     re.I,
 )
 SCHOLARLY = re.compile(
-    r"\b(?:journal|j\.|trans\.|transactions|sci\.|engg?\.|res\.|rev\.|proc\.|int\.|adv\.|ieee\b|asme\b|appl\.|technol\.|letters|engineering|research|dynamics|materials|science|studies|energy|systems?)",
+    r"\b(?:journal|j\.|trans\.|transactions|sci\.|engg?\.|res\.|rev\.|proc\.|int\.|adv\.|ieee\b|asme\b|appl\.|technol\.|letters|engineering|research|dynamics|materials|science|studies|energy|systems?|"
+    + "|".join(map(re.escape, sorted(set(JOURNAL_TERM_ABBREVIATIONS.values()))))
+    + ")",
     re.I,
 )
 KIND = [

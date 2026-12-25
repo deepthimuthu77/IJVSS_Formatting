@@ -11,7 +11,68 @@ from reflint.documents.document import process
 from reflint.documents.document import HYPERLINK, REL_NS, RID
 from reflint.documents.word_notes import DOC, RELS
 from reflint.formatting.check import W
-from reflint.formatting.templates import render
+from reflint.formatting.templates import render, approved_abbreviation
+
+
+class JournalAbbreviationTests(TestCase):
+    def test_chapter_without_publisher_and_leading_report_id(self):
+        chapter = plan('A. Rao. 2024. Road safety. in Handbook of Transport, 1-24.')
+        self.assertEqual(chapter['plan']['template'], 'book-chapter')
+        report = plan('A. Rao. 2024. NASA TM-4599, Road safety.')
+        self.assertEqual(report['plan']['template'], 'report')
+        self.assertIn('NASA TM-4599, Road safety', report['plan']['text'])
+        lo, hi = report['plan']['italic_spans'][0]
+        self.assertEqual(report['plan']['text'][lo:hi], 'Road safety')
+
+    def test_missing_locator_prefers_verified_pages_and_rescans_cleanly(self):
+        raw = TEXT.replace('12(2), 45-53.', '12(2),') + ' ' + URL
+        for pages, expected in [('45-53', '45-53'), (None, '0159')]:
+            work = dict(WORK, page=pages, **{'article-number': '0159'})
+            row = plan(raw, work)
+            change = next(op for op in edits(row) if op['rule'] == 'VERIFIED_LOCATOR')
+            self.assertEqual(change['replacement'], '12(2), ' + expected)
+            self.assertEqual(change['action'], 'approve')
+            again = plan(row['plan']['text'], work)
+            self.assertFalse(any(op['rule'] == 'VERIFIED_LOCATOR' for op in edits(again)))
+        self.assertFalse(any(op['rule'] == 'VERIFIED_LOCATOR' for op in edits(plan(raw, None))))
+
+    def test_engineering_term_fallback_and_preferred_journal(self):
+        self.assertEqual(approved_abbreviation('Journal of Robotics and Automation'),
+                         'J. Robot. and Autom.')
+        self.assertEqual(approved_abbreviation('Chemical Engineering Journal'),
+                         'Chemical Engg. J.')
+
+    def test_composite_materials_period(self):
+        self.assertEqual(approved_abbreviation('Journal of Composite Materials'),
+                         'J. Composite Materials')
+
+    def test_chapter_and_report_keep_publication_details(self):
+        for kind, details in (
+            ('book-chapter', 'in Handbook of vehicle design, Publisher, 12–25'),
+            ('report', 'Technical Report No. TR-123, Engineering Institute'),
+        ):
+            with self.subTest(kind=kind):
+                raw = 'A. Rao. 2024. Road safety. ' + details + '.'
+                result = plan(raw)['plan']
+                self.assertEqual(result['template'], kind)
+                self.assertIn('Road safety, ' + details, result['text'])
+                lo, hi = result['italic_spans'][0]
+                self.assertEqual(result['text'][lo:hi], 'Road safety')
+
+    def test_remove_of_but_preserve_the(self):
+        self.assertEqual(approved_abbreviation('Journal of the Example Society'),
+                         'J. the Example Society')
+        self.assertEqual(approved_abbreviation('J. of the Example Society'),
+                         'J. the Example Society')
+
+    def test_preserve_other_prepositions_and_known_names(self):
+        self.assertEqual(approved_abbreviation('Research in the Journal of Science'),
+                         'Res. in the J. of Sci.')
+        self.assertEqual(approved_abbreviation('Journal for Science'), 'J. for Sci.')
+        self.assertEqual(approved_abbreviation('Journal of the Mechanical Engineering Society'),
+                         'J. the Mech. Engg. Society')
+        self.assertEqual(approved_abbreviation('Journal of Materials Science'),
+                         'J. Materials Science')
 from reflint.pipeline import review
 
 
@@ -65,6 +126,89 @@ def fixture(text):
 
 
 class TemplateTests(TestCase):
+    def test_conflict_with_independent_match_offers_only_verified_replacement(self):
+        raw = TEXT.replace('45-53.', '397.').replace('cities', 'large cities') + ' ' + URL
+        wrong = dict(WORK, title=['Unrelated work'], author=[{'family': 'Smith'}])
+        correct = dict(WORK, title=['Road safety in large cities'], page='397', DOI='10.1234/correct')
+        row = plan(raw, wrong, search=[correct], links=[URL])
+        self.assertEqual(row['doi_status'], 'conflict')
+        op = next(op for op in edits(row) if op['rule'] == 'DOI_REPLACE')
+        self.assertEqual(op['action'], 'approve')
+        self.assertEqual(op['change']['previous_url'], URL)
+        self.assertEqual(op['change']['url'], 'https://doi.org/10.1234/correct')
+        for candidates in ([dict(correct, page='398')], [correct, dict(correct, DOI='10.1234/other')]):
+            self.assertFalse(edits(plan(raw, wrong, search=candidates)))
+
+    def test_short_author_list_requires_ordered_prefix_and_preserves_et_al(self):
+        raw = TEXT.replace('A. Rao', 'A. Rao, B. Lee, et al') + ' ' + URL
+        work = dict(WORK, author=[{'family': name} for name in ('Rao', 'Lee', 'Kim')])
+        row = plan(raw, work)
+        self.assertEqual(row['doi_status'], 'matched')
+        self.assertIn('A. Rao, B. Lee et al.', row['plan']['text'])
+        self.assertNotIn('Kim', row['plan']['text'])
+        wrong = plan(raw.replace('B. Lee', 'B. Lin'), work)
+        self.assertNotEqual(wrong['doi_status'], 'matched')
+
+    def test_verified_article_number_before_comma_and_doi_stays_verified(self):
+        text = TEXT.replace('45-53.', '100775,') + '\u00a0' + URL
+        row = plan(text, dict(WORK, page='100775', **{'article-number': '100775'}))
+        self.assertEqual(row['decisions']['locator'], 'article_number')
+        self.assertNotIn('Check page versus article number', row['review'])
+
+    def test_repeated_chapter_title_does_not_become_a_journal(self):
+        row = plan('A. Rao. 2024. Road safety: Challenges, Road Safety, 12, 45-53.')
+        self.assertEqual(row['plan']['template'], 'book-chapter')
+        self.assertIn('Challenges, in Road Safety', row['plan']['text'])
+
+    def test_word_nonbreaking_spaces_and_hyphenated_initials(self):
+        text = 'A.-K. Rao. 2024. Road safety in cities,\u00a0IEEE Access,  12,\u00a0' + URL
+        work = dict(WORK, page='100775', **{'article-number': '100775'})
+        row = plan(text, work, links=[URL])
+        self.assertEqual(row['doi_status'], 'matched')
+        op = next(op for op in edits(row) if op['rule'] == 'VERIFIED_LOCATOR')
+        self.assertEqual(op['replacement'], '12, 100775')
+        self.assertEqual(op['action'], 'approve')
+        self.assertNotIn('Check pages', row['glassbox']['verification'])
+        self.assertNotIn('Check missing pages or article number', row['glassbox']['verification'])
+
+    def test_title_and_separator_are_proposed_together_for_known_journal(self):
+        text = ('J. Jehn et al. 2021. Fully Inkjet-Printed Carbon Nanotube-PDMS-Based Strain Sensor: '
+                'Temperature Response, Compressive and Tensile Bending Properties and Fatigue Investigations. '
+                'IEEE Access, 9, 72207-72216, https://doi.org/10.1109/ACCESS.2021.3078799')
+        row = plan(text, None)
+        self.assertIn('PDMS-based strain sensor', row['plan']['text'])
+        self.assertIn('fatigue investigations, IEEE Access', row['plan']['text'])
+
+    def test_sentence_case_preserves_identifiers_and_capitalizes_subtitles(self):
+        raw = TEXT.replace('Road safety in cities', 'Flexible Sensors for UAV: thermal Response of PDMS')
+        row = plan(raw)
+        self.assertIn('Flexible sensors for UAV: Thermal response of PDMS', row['plan']['text'])
+        self.assertEqual(next(op for op in edits(row) if op['rule'] == 'TITLE_SENTENCE_CASE')['action'], 'approve')
+
+    def test_conference_identifier_and_institutional_source(self):
+        cases = [
+            ('Proc. Computer Sci., Noida, India', 'conference'),
+            ('Proc. International Convention on Technology, Electronics & Microelectronics, Opatija, Croatia', 'conference'),
+            ('AIAA Paper, AIAA-93-1236, Irvine, CA, USA', 'conference'),
+            ('Institute of Technology, 1-22', 'report'),
+        ]
+        for source, kind in cases:
+            with self.subTest(source=source):
+                row = plan('A. Rao. 2024. Road safety, ' + source + '.')
+                self.assertEqual(row['plan']['template'], kind)
+                if 'AIAA' in source:
+                    self.assertIn('AIAA-93-1236', row['plan']['text'])
+                    self.assertNotIn('Proc. AIAA', row['plan']['text'])
+                if 'Electronics' in source:
+                    self.assertEqual(row['layout']['fields']['place'], 'Opatija, Croatia')
+
+    def test_conference_ampersand_and_italics_in_one_pass(self):
+        raw = 'A. Rao. 2024. Road safety, Proc. Transport & Safety Conference, Paris, France.'
+        row = plan(raw)
+        self.assertIn('Proc. Transport and Safety Conference', row['plan']['text'])
+        lo, hi = row['plan']['italic_spans'][0]
+        self.assertEqual(row['plan']['text'][lo:hi], 'Proc. Transport and Safety Conference')
+
     def test_mixed_resolver_consumes_whole_prefix_once(self):
         for prefix in ('http://doi:', 'https://DOI: ', 'http://https://doi.org/'):
             text = TEXT + ' ' + prefix + WORK['DOI'] + '.'
@@ -91,7 +235,7 @@ class TemplateTests(TestCase):
         text = TEXT.replace('IEEE Access', 'Int. J. Advanced Sci. and Tech.').replace('), ', ') ')
         changes = [o['change'] for o in edits(plan(text))]
         result, flags = render(text, changes, [False] * len(text))
-        self.assertTrue(flags[result.index('Advanced')])
+        self.assertTrue(flags[result.index('Adv.')])
         self.assertFalse(edits(plan(result, flags=flags)))
 
     def test_remove_only_page_label_preserving_final_stop(self):
@@ -246,11 +390,25 @@ class TemplateTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'changed'):
             process(raw, scan, choices)
 
-    def test_numbered_issue_conflict_and_ambiguous_book_stay_untouched(self):
+    def test_verified_issue_correction_and_ambiguous_book(self):
         text = TEXT.replace('12(2)', 'Vol. 12, No. 3') + ' ' + URL
-        self.assertIn('No. 3', plan(text)['plan']['text'])
+        row = plan(text)
+        change = next(op for op in edits(row) if op['rule'] == 'VERIFIED_NUMBERS')
+        self.assertEqual(change['action'], 'approve')
+        self.assertEqual(change['replacement'], '12(2)')
+        self.assertIn('IEEE Access, 12(2), 45-53', row['plan']['text'])
+        rescanned = plan(row['plan']['text'])
+        self.assertFalse(any(op['rule'] == 'VERIFIED_NUMBERS' for op in edits(rescanned)))
         book = 'A. Rao. 2011. Vehicle mechanics, ISBN 9780306406157.'
         self.assertIn('ISBN', plan(book)['plan']['text'])
+
+    def test_corroborated_title_lookup_supplies_author_initials(self):
+        work = dict(WORK, author=[{'given': 'Anne-Marie Louise', 'family': 'Rao'}])
+        row = plan(TEXT, search=[work])
+        change = next(op for op in edits(row) if op['rule'] == 'VERIFIED_AUTHORS')
+        self.assertEqual(change['replacement'], 'A.-M.L. Rao')
+        self.assertEqual(change['action'], 'approve')
+        self.assertTrue(any(op['rule'] == 'DOI_ADD' for op in edits(row)))
 
     def test_explicit_order_year_and_book_volume(self):
         reversed_text = TEXT.replace('12(2), 45-53', '45-53, Vol. 12, No. 2')

@@ -1,5 +1,8 @@
 {
   "version": "2",
+  "paper_title_case": "sentence_case_with_capital_after_colon",
+  "preserve_title_names_acronyms_formulas": true,
+  "ampersand_policy": "journal_names_only",
   "title_separator": ",",
   "doi_prefix": "https://doi.org/",
   "author_policy": "preserve_available",
@@ -16,7 +19,9 @@
     "article": {"italic_field": "journal", "include_article_number": true},
     "conference": {"italic_field": "conference", "include_article_number": false},
     "book": {"italic_field": "title", "include_article_number": false},
-    "thesis": {"italic_field": "title", "include_article_number": false}
+    "thesis": {"italic_field": "title", "include_article_number": false},
+    "book-chapter": {"italic_field": "title", "include_article_number": false},
+    "report": {"italic_field": "title", "include_article_number": false}
   },
   "verification": {
     "article_number_requires_metadata": true,
@@ -33,6 +38,8 @@
     "Incorrect publication year format",
     "Missing paper title",
     "Incorrect paper title punctuation",
+    "Incorrect paper title capitalization",
+    "Ampersand outside journal name",
     "Missing journal or publisher name",
     "Incorrect journal name format",
     "Journal name not italicized",

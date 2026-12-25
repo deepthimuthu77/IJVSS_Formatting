@@ -210,7 +210,7 @@ function confirmBatch(batch, advance = false) {
   byId('approval-heading').textContent = 'Approve ' + counts(batch) + '?';
   byId('approval-note').textContent = (isBrowser ?
     'These edits will be selected for your download. Your original stays unchanged.' :
-    'This writes to your open Word document and rescans it. Use Word Undo to reverse changes.') +
+    'This writes to your open Word document and rescans it. Keep the pane open to use Revert last edit when available.') +
     ' Unresolved checks stay open.';
   const rows = byId('approval-rows');
   rows.replaceChildren();

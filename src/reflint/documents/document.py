@@ -134,6 +134,25 @@ def make_link(run, url, rels):
     return link
 
 
+def style_boundaries(paragraph):
+    """Report offsets where text replacement would merge different run styles."""
+    raw = ''.join(node.text or '' for node in paragraph.iter(W+'t'))
+    offset = len(raw.lstrip()) - len(raw)
+    previous = None
+    boundaries = []
+    for run in paragraph.iter(W+'r'):
+        value = ''.join(node.text or '' for node in run.findall(W+'t'))
+        if not value:
+            continue
+        properties = run.find(W+'rPr')
+        style = xml.tostring(properties) if properties is not None else b''
+        if previous is not None and style != previous and 0 < offset < len(raw.strip()):
+            boundaries.append(offset)
+        previous = style
+        offset += len(value)
+    return boundaries
+
+
 def apply_changes(p, changes, rels):
     """Edit ordinary runs or a single explicitly approved, whole DOI hyperlink."""
     text, flags = read_paragraph(p)
@@ -275,6 +294,7 @@ def process(raw, scan, selections=None, *, web=False, citations=False):
                     ref['links'] = hyperlinks(paragraphs[idx], targets)
                     if web:
                         ref['source_id'] = paragraph_key(key, idx)
+                        ref['style_boundaries'] = style_boundaries(paragraphs[idx])
                     spans = barriers(paragraphs[idx], targets)
                     if spans is None or any(a <= 0 and b >= len(ref['text']) for a, b in spans):
                         ref['protected'] = PROTECTED

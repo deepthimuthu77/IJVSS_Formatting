@@ -3,9 +3,33 @@ const button = document.getElementById('scan');
 const engine = document.getElementById('engine');
 const online = document.getElementById('online');
 const searchTitles = document.getElementById('search-titles');
+const hostedAccess = document.getElementById('hosted-access');
+if (hostedAccess && typeof window !== 'undefined' && window.REFLINT_API_BASE) {
+  hostedAccess.hidden = false;
+  for (const option of engine.options) {
+    if (option.value !== 'local') option.disabled = true;
+  }
+  engine.value = 'local';
+}
+
+function referenceRequest(path, options) {
+  const base = window.REFLINT_API_BASE || '';
+  if (!base) return fetch(path, options);
+  const endpoint = new URL(base);
+  if (endpoint.protocol !== 'https:' || endpoint.origin !== base) {
+    throw new Error('Check the hosted RefLint API address.');
+  }
+  const token = document.getElementById('access-key')?.value.trim();
+  if (!token) {
+    document.getElementById('settings').open = true;
+    throw new Error('Enter your editor access key in Scan settings.');
+  }
+  return fetch(base + path, {...options, redirect: 'error',
+    headers: {...options.headers, Authorization: 'Bearer ' + token}});
+}
 function updateModeBadge() {
   const mode = document.getElementById('mode');
-  mode.textContent = online.checked ? (isBrowser ? 'Crossref enabled' : 'Crossref') : 'Offline';
+  mode.textContent = online.checked ? 'Crossref on' : 'Crossref off';
   mode.classList.toggle('online', online.checked);
 }
 online.addEventListener('change', () => {
@@ -97,8 +121,11 @@ function matchesFilter(ref, category) {
   if (category === 'done') return Boolean(ref.done);
   if (category === 'open') return !ref.done;
   if (category === 'selected') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.selected));
-  if (category === 'high') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.confidence === 'high'));
-  if (category === 'changes') return Boolean(ref.extraction?.glassbox?.operations.some(op => op.change || op.action === 'preview'));
+  if (category === 'high' || category === 'changes') {
+    if (ref.protected || ref.extractionFailed || ref.extraction?.extraction_error) return false;
+    return Boolean(ref.extraction?.glassbox?.operations.some(op => op.change && !op.manual_only &&
+      (category === 'changes' || op.confidence === 'high')));
+  }
   if (category === 'all') return true;
   const box = ref.extraction?.glassbox;
   if (category === 'manual') return box?.needs_review ?? Boolean(ref.extractionFailed);
@@ -137,7 +164,14 @@ function searchLabel(extraction) {
     (extraction.candidate_doi ? ' · Candidate DOI ' + extraction.candidate_doi : '');
 }
 
-function renderFieldChecks(details, checks, category) {
+function fieldSpan(ref, name) {
+  const spans = ref.extraction?.layout?.spans || {};
+  if (name === 'venue') return spans.journal || spans.container || spans.conference;
+  if (name === 'pages') return spans.locator || spans.pages;
+  return spans[name];
+}
+
+function renderFieldChecks(details, checks, category, ref) {
   for (const entry of checks || []) {
     if (category.startsWith('field-') && category !== 'field-' + entry.field) continue;
     const check = document.createElement('p');
@@ -145,7 +179,17 @@ function renderFieldChecks(details, checks, category) {
     const label = document.createElement('strong');
     label.textContent = fieldLabels[entry.field] || 'Reference';
     check.append(label);
-    if (entry.field !== 'source') check.append(' · ' + fieldValue(entry.value));
+    const span = ref && fieldSpan(ref, entry.field);
+    if (span) {
+      const [start, end] = span;
+      const printed = Array.from(ref.text).slice(start, end).join('');
+      check.append(' · ', element('mark', printed));
+      check.onpointerenter = () => highlightOriginal(ref, {start, end});
+      check.onpointerleave = () => highlightOriginal(ref);
+    } else if (entry.field !== 'source') check.append(' · ' + fieldValue(entry.value));
+    if (entry.field === 'authors' && entry.crossref?.length) {
+      check.append('\nCompare the printed author names and initials with the full names below.');
+    }
     if (entry.crossref && fieldValue(entry.crossref) !== 'Not extracted') {
       check.append('\nCrossref · ' + fieldValue(entry.crossref));
     }
@@ -169,9 +213,12 @@ function applyDecisions(ref, data) {
     const blocked = !isBrowser && ref.barriers?.length ?
       intersectsWordSpan(ref.barriers, wordProposal(ref, op)) :
       overlapsBarrier(ref.barriers || [], op.change.start, op.change.end);
-    if (blocked) {
+    const mixed = isBrowser && op.change.replacement && !op.change.previous_url &&
+      ref.style_boundaries?.some(point => op.change.start < point && point < op.change.end);
+    if (blocked || mixed) {
       op.manual_only = true;
-      op.reason = 'This edit touches a protected Word range. Check it manually.';
+      op.reason = mixed ? 'This replacement crosses different Word styles. Edit it in Word.' :
+        'This edit touches a protected Word range. Check it manually.';
       box.needs_review = box.needs_action = box.formatting_review = true;
     }
   }
@@ -187,6 +234,15 @@ function applyDecisions(ref, data) {
       start: op.start, end: op.end, color: 'yellow'});
     data.summary.warnings++;
   }
+  for (const field of ref.extraction.review_fields || []) {
+    const span = fieldSpan(ref, field.field);
+    if (!span || !['authors', 'title', 'venue', 'year', 'pages', 'volume', 'issue'].includes(field.field)) continue;
+    const [start, end] = span;
+    if (ref.findings.some(f => f.start === start && f.end === end)) continue;
+    ref.findings.push({severity: 'warning', rule_id: 'FIELD_REVIEW', color: 'blue',
+      start, end, message: 'Check ' + fieldLabels[field.field].toLowerCase()});
+    data.summary.warnings++;
+  }
   // Rescan after one unique edit per paragraph so positions cannot drift.
   const ready = box.operations.find(op => !ref.protected && !op.manual_only && op.action === 'auto' && op.edit);
   ref.minor_corrections = ready ? [{...ready.edit, paragraph_index: ref.paragraph_index,
@@ -195,11 +251,11 @@ function applyDecisions(ref, data) {
 
 async function extractReferences(data, paragraphs = [], controller = null) {
   data.engine = engine.options[engine.selectedIndex].textContent;
-  const size = searchTitles.checked ? 8 : 20;
+  const size = searchTitles.checked ? 8 : engine.value !== 'local' ? 10 : 20;
   for (let offset = 0; offset < data.references.length; offset += size) {
     const batch = data.references.slice(offset, offset + size);
     statusLine.textContent = `Extracting references ${offset + 1}–${offset + batch.length} of ${data.references.length}…`;
-    const response = await fetch(`${window.REFLINT_API_BASE || ''}/extract`, {
+    const response = await referenceRequest('/extract', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({engine: engine.value, online: online.checked,
         search_titles: searchTitles.checked, texts: batch.map(ref => ref.text),
@@ -220,21 +276,48 @@ async function extractReferences(data, paragraphs = [], controller = null) {
         payload.results.some(row => !row?.glassbox || !Array.isArray(row.glassbox.operations))) {
       throw new Error('Incomplete extraction. Rescan the references.');
     }
-    batch.forEach((ref, index) => {
+    batch.forEach(ref => {
       const paragraph = paragraphs[ref.paragraph_index];
       if (paragraph?.links) ref.links = paragraph.links;
       if (paragraph?.italics) {
         const leading = Array.from(paragraph.text).length - Array.from(paragraph.text.trimStart()).length;
         ref.italics = paragraph.italics.slice(leading, leading + Array.from(ref.text).length);
       }
+    });
+    if (!isBrowser && typeof confirmWordFormatting === 'function') {
+      // A missing Word font value must remain a check if the second read fails.
+      await confirmWordFormatting(batch, payload.results).catch(() => {});
+    }
+    batch.forEach((ref, index) => {
       ref.extraction = payload.results[index];
+      const layout = ref.extraction.plan?.template;
+      if (layout && layout !== 'unknown') {
+        if (ref.reference_type_source === 'ml' && data.summary?.ml_suggestions > 0) {
+          data.summary.ml_suggestions--;
+        }
+        ref.reference_type = layout;
+        ref.reference_type_source = 'parser';
+      }
       applyDecisions(ref, data);
       const tasks = ref.extraction.glassbox?.verification || ref.extraction.review;
       for (const message of tasks) {
         if (ref.findings.some(f => f.message === message ||
           (message === 'Malformed DOI' && f.rule_id === 'DOI_MALFORMED'))) continue;
+        const field = {
+          'Check unreadable italics in Word': {journal: 'journal', article: 'journal',
+            conference: 'conference', book: 'title', thesis: 'title', report: 'title', 'book-chapter': 'title'}[layout],
+          'Check journal italics independently of the DOI match': 'journal',
+          'Check missing pages or article number': 'volume',
+          'Check page versus article number': 'pages',
+          'Check missing abbreviation periods in the journal name': 'journal',
+          'Check printed issue': 'issue',
+          'Check printed DOI boundaries': 'doi',
+          'DOI title and author or year conflict': 'doi'
+        }[message];
+        const [start, end] = fieldSpan(ref, field) || [null, null];
+        if (start !== null && ref.findings.some(f => f.start === start && f.end === end)) continue;
         ref.findings.push({severity: 'warning', rule_id: 'EXTRACTION_REVIEW', message,
-          start: null, end: null, color: 'blue'});
+          start, end, color: 'blue'});
         data.summary.warnings++;
       }
     });

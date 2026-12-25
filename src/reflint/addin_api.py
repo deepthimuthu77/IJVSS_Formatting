@@ -1,5 +1,6 @@
 """Serve the Word task pane or the loopback-only browser workspace."""
 import argparse
+import hmac
 import json
 import logging
 import socket
@@ -167,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def word_origin(self):
         origin = self.headers.get('Origin')
+        if getattr(self.server, 'hosted', False):
+            return self.headers.get_all('Origin', []) == [origin] and origin in self.server.word_origins
         port = self.server.server_port
         return (not self.web and origin is not None and
                 (origin in (f'https://localhost:{port}', f'https://127.0.0.1:{port}')
@@ -251,6 +254,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = urlparse(self.path).path
+        if getattr(self.server, 'hosted', False):
+            if not self.word_origin() or route not in ('/scan', '/extract', '/proposals'):
+                return self.reject_request()
+            values = self.headers.get_all('Authorization', [])
+            expected = 'Bearer ' + self.server.access_token
+            if len(values) != 1 or not hmac.compare_digest(values[0].encode(), expected.encode()):
+                return self.reject_request(401, 'Enter a valid editor access key in Scan settings.')
         lengths = self.headers.get_all('Content-Length', [])
         if ('Transfer-Encoding' in self.headers or len(lengths) != 1 or not lengths[0].isascii()
                 or not lengths[0].isdigit() or len(lengths[0]) > 10
@@ -295,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
                 from .library import import_library
                 return self._json(200, {'records': import_library(payload.get('format'), payload.get('content'))})
             if route == '/extract':
+                if getattr(self.server, 'hosted', False) and payload.get('engine') != 'local':
+                    return self._json(400, {'error': 'Select RefLint · Local for hosted scans.'})
                 try:
                     rows = review(payload.get('texts'), payload.get('engine'),
                                   self.server.doi_cache, payload.get('online') is True,
@@ -362,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Origin', self.headers['Origin'])
         self.send_header('Vary', 'Origin')
         self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
         self.end_headers()
 
 
@@ -384,6 +396,7 @@ def main(argv=None, *, launch=False, fallback_port=False):
     parser.add_argument('--host', default=os.environ.get('HOST', '127.0.0.1'))
     parser.add_argument('--no-tls', action='store_true', help='Run plain HTTP behind a managed HTTPS proxy')
     parser.add_argument('--web', action='store_true', help='Open the local browser workflow on loopback')
+    parser.add_argument('--hosted', action='store_true', help='Require editor authentication for remote scans')
     parser.add_argument('--model', type=Path, default=DEFAULT_MODEL,
                         help='RefLint .npz classifier or trusted, version-matched .joblib file')
     parser.add_argument('--no-ml', action='store_true', help='Scan using rules only')
@@ -391,6 +404,11 @@ def main(argv=None, *, launch=False, fallback_port=False):
                         default=Path(os.environ.get('REFLINT_DOI_CACHE', str(DEFAULT_DOI_CACHE))),
                         help='Local SQLite cache for Crossref metadata')
     args = parser.parse_args(argv)
+    if args.hosted and args.web:
+        parser.error('Document uploads are local only.')
+    if args.hosted and (len(os.environ.get('REFLINT_ACCESS_TOKEN', '').strip()) < 32
+                        or not os.environ.get('REFLINT_WORD_ORIGINS', '').strip()):
+        parser.error('Hosted mode requires an editor access key and an allowed HTTPS origin.')
     if args.web:
         args.host, args.no_tls = '127.0.0.1', True
     if not 0 <= args.port <= 65535:
@@ -426,6 +444,8 @@ def main(argv=None, *, launch=False, fallback_port=False):
         parser.error(f'Cannot start on {args.host}:{args.port}. Check for a running server '
                      f'or choose another port with --port. {exc}')
     server.web = args.web
+    server.hosted = args.hosted
+    server.access_token = os.environ.get('REFLINT_ACCESS_TOKEN', '').strip()
     server.word_origins = {value.strip() for value in os.environ.get('REFLINT_WORD_ORIGINS', '').split(',')
                            if value.strip().startswith('https://')}
     scheme = 'http'

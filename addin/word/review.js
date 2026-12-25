@@ -64,18 +64,24 @@ function planHighlights(ref) {
       if (start === end) while (end < chars.length && /[\p{L}\p{N}]/u.test(chars[end])) end++;
       text = chars.slice(start, end).join('');
     }
-    if (!text) { finding.markupStatus = 'No precise text location is available.'; continue; }
+    if (!text) { finding.markupStatus = 'Shown in the sidebar: no precise text location is available.'; continue; }
     const position = chars.slice(0, start).join('').length;
-    if (ref.text.indexOf(text) !== position || ref.text.lastIndexOf(text) !== position) {
-      // A repeated punctuation mark needs a unique word-sized anchor.
-      if (!/^[\p{P}\s]+$/u.test(text)) { finding.markupStatus = 'The same text occurs more than once in this reference.'; continue; }
+    if (ref.text.indexOf(text, position) !== position) {
+      finding.markupStatus = 'The finding no longer matches the scanned reference.';
+      continue;
+    }
+    if (/^[\p{P}\s]+$/u.test(text)) {
+      // Word cannot reliably search for punctuation alone. Include a title word.
       while (start > 0 && /[\p{L}\p{N}]/u.test(chars[start - 1])) start--;
       if (start === finding.start) {
         while (end < chars.length && /[\p{L}\p{N}]/u.test(chars[end])) end++;
       }
       text = chars.slice(start, end).join('');
       const anchor = chars.slice(0, start).join('').length;
-      if (ref.text.indexOf(text) !== anchor || ref.text.lastIndexOf(text) !== anchor) { finding.markupStatus = 'The location could not be uniquely identified.'; continue; }
+      if (!text || ref.text.indexOf(text, anchor) !== anchor) {
+        finding.markupStatus = 'The location could not be identified.';
+        continue;
+      }
     }
     if (text.length > 230) { finding.markupStatus = 'The text is too long to locate safely in Word.'; continue; } // Word search has a 255-character limit.
     plans.push({text, start, end, style: findingStyle(finding), finding});
@@ -83,10 +89,27 @@ function planHighlights(ref) {
   plans.sort((a, b) => findingColors[b.style].priority - findingColors[a.style].priority);
   const disjoint = [];
   for (const plan of plans) {
-    if (!disjoint.some(other => plan.start < other.end && other.start < plan.end)) disjoint.push(plan);
-    else plan.finding.markupStatus = 'This finding overlaps another highlight; review it here.';
+    const overlap = disjoint.find(other => plan.start < other.end && other.start < plan.end);
+    if (!overlap) disjoint.push(plan);
+    else if (overlap.start > plan.start || overlap.end < plan.end) {
+      plan.finding.markupStatus = 'This finding overlaps another highlight; review it here.';
+    }
   }
   return disjoint;
+}
+
+function matchingHighlightRange(ref, plan, matches) {
+  const positions = [];
+  let offset = 0;
+  while ((offset = ref.text.indexOf(plan.text, offset)) !== -1) {
+    positions.push(offset);
+    offset++;
+  }
+  const expected = Array.from(ref.text).slice(0, plan.start).join('').length;
+  const index = positions.indexOf(expected);
+  if (index < 0 || positions.length !== matches.length ||
+      matches.some(range => range.text !== plan.text)) return null;
+  return matches[index];
 }
 
 async function applyReviewMarkup(refs) {
@@ -98,7 +121,7 @@ async function applyReviewMarkup(refs) {
     const paragraphs = doc.body.paragraphs;
     paragraphs.load('items/text');
     await context.sync();
-    let skipped = 0;
+    let skipped = 0, sidebarOnly = 0;
     const searches = [];
     const targets = refs.map(ref => ({ref, paragraph: verifiedParagraph(paragraphs.items, ref)}));
     if (targets.some(({paragraph}) => !paragraph)) {
@@ -107,7 +130,11 @@ async function applyReviewMarkup(refs) {
     for (const {ref, paragraph} of targets) {
       for (const finding of ref.findings) delete finding.markupStatus;
       const plans = planHighlights(ref);
-      skipped += ref.findings.length - plans.length;
+      for (const finding of ref.findings) {
+        if (!finding.markupStatus) continue;
+        if (finding.markupStatus.startsWith('Shown in the sidebar:')) sidebarOnly++;
+        else skipped++;
+      }
       for (const plan of plans) {
         const matches = paragraph.getRange().search(plan.text, {matchCase: true, matchWildcards: false});
         matches.load('items/text');
@@ -117,8 +144,8 @@ async function applyReviewMarkup(refs) {
     await context.sync();
     const ranges = [];
     for (const entry of searches) {
-      const [range] = entry.matches.items;
-      if (entry.matches.items.length !== 1 || range.text !== entry.text) {
+      const range = matchingHighlightRange(entry.ref, entry, entry.matches.items);
+      if (!range) {
         skipped++;
         entry.finding.markupStatus = 'Word could not locate this text uniquely.';
         continue;
@@ -147,7 +174,7 @@ async function applyReviewMarkup(refs) {
     await context.sync();
     for (const {range, color} of highlights) range.font.highlightColor = color;
     await context.sync();
-    return {highlights: highlights.length, skipped};
+    return {highlights: highlights.length, skipped, sidebarOnly};
   });
 }
 

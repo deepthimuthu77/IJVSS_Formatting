@@ -3,6 +3,12 @@ const byId = id => document.getElementById(id);
 const pageSize = 25;
 let page = 0;
 let visible = [];
+const moreFilters = byId('more-filters');
+
+moreFilters?.addEventListener('click', () => {
+  const expanded = byId('summary').classList.toggle('expanded');
+  moreFilters.textContent = expanded ? 'Fewer filters' : 'More filters';
+});
 
 function browseList(open, focus = false) {
   const button = byId('browse');
@@ -80,9 +86,26 @@ function renderSummary() {
   document.body.classList.toggle('reviewing', Boolean(lastScan));
   summary.replaceChildren();
   if (!lastScan) return;
+  summary.classList.remove('expanded');
   historyButtons();
   showCitationReport();
   const reviewed = lastScan.references.filter(ref => ref.done).length;
+  const needsAction = lastScan.references.filter(ref => matchesFilter(ref, 'action')).length;
+  const verification = lastScan.references.filter(ref => matchesFilter(ref, 'verification')).length;
+  const metrics = byId('review-metrics');
+  if (metrics) {
+    metrics.replaceChildren(...[
+      ['References', lastScan.references.length, 'total'],
+      ['Needs action', needsAction, needsAction ? 'attention' : 'ok'],
+      ['Checks', verification, verification ? 'attention' : 'ok'],
+      ['Reviewed', reviewed, 'ok']
+    ].map(([label, value, state]) => {
+      const item = element('div', null, 'metric ' + state);
+      item.title = label + ': ' + value;
+      item.append(element('strong', String(value)), element('span', label));
+      return item;
+    }));
+  }
   byId('reviewed-meter').max = lastScan.references.length;
   byId('reviewed-meter').value = reviewed;
   byId('reviewed-count').textContent = reviewed + ' of ' + lastScan.references.length + ' reviewed';
@@ -98,6 +121,10 @@ function renderSummary() {
     tile.append(element('span', count));
     tile.setAttribute('aria-pressed', String(filter === key));
     summary.append(tile);
+  }
+  if (moreFilters) {
+    moreFilters.hidden = summary.children.length <= 3;
+    moreFilters.textContent = 'More filters';
   }
   if (isBrowser) updateSelection();
 }
@@ -279,6 +306,17 @@ function operationLine(ref, op) {
   } else if (op.original) message.append(element('p', '“' + op.original + '”', 'snippet'));
   if (!op.change && finding?.suggestion) message.append(element('p', finding.suggestion, 'hint'));
   const manual = op.manual_only || (op.action === 'approve' && !op.change);
+  const verifiedField = {
+    VERIFIED_AUTHORS: 'author names',
+    VERIFIED_TITLE: 'title',
+    VERIFIED_YEAR: 'year',
+    VERIFIED_CONFERENCE: 'conference name',
+    DOI_REPLACE: 'verified DOI',
+    VERIFIED_JOURNAL: 'journal name',
+    VERIFIED_NUMBERS: 'volume and issue',
+    VERIFIED_LOCATOR: op.reason.includes('article number') ? 'article number' : 'pages',
+  }[op.rule];
+  if (verifiedField && op.change) message.append(element('small', 'Source: ' + op.source));
   if (op.change?.previous_url) message.append(element('p', 'Current target · ' + op.change.previous_url, 'hint'));
   message.append(element('small', manual || ref.protected ? 'Edit manually in Word' : wording[op.action]));
   if (isBrowser && editable(ref).includes(op)) {
@@ -308,7 +346,9 @@ function operationLine(ref, op) {
   } else {
     line.append(message);
     if (!isBrowser && editable(ref).includes(op)) {
-      line.append(control(op.change.italic != null ? 'Apply formatting' : 'Apply fix',
+      const label = verifiedField ? 'Apply ' + verifiedField :
+        op.change.italic != null ? 'Apply formatting' : 'Apply fix';
+      line.append(control(label,
         () => applyWordOperation(ref, op)));
     }
   }
@@ -433,6 +473,10 @@ function renderDetail(ref, index) {
     ref.reference_type === 'unknown' && type !== 'unknown' ? ' · Parser suggestion' : '';
   const info = element('div', null, 'row entry-info');
   info.append(element('span', type + hint, 'type'));
+  const state = ref.extractionFailed || extraction?.extraction_error ? 'Incomplete' :
+    ref.done ? 'Reviewed' : reviewRoute(ref) === 'verify-only' ? 'Verify' :
+    box?.needs_action || ref.findings.length ? 'Needs action' : 'Clear';
+  info.append(element('span', state, 'status-pill ' + (state === 'Clear' || state === 'Reviewed' ? 'ok' : 'attention')));
   if (!isBrowser) info.append(element('span', lastScan.engine, 'hint'));
   detail.append(info);
   const original = element('p', null, 'citation');
@@ -448,10 +492,7 @@ function renderDetail(ref, index) {
     'Publication alert · ' + extraction.publication.notices.map(n => n.label).join(', ') + '. See Verification.', 'notice'));
   if (ref.protected) detail.append(element('p', ref.protected, 'notice'));
   else if (ref.barriers?.length) detail.append(element('p', 'Word annotations and fields stay protected. Only separate text can be edited.', 'hint'));
-  if (!isBrowser) detail.append(control('Go to reference in Word', async () => {
-    try { await jumpToReference(ref); }
-    catch (error) { statusLine.textContent = error.message; }
-  }, 'link'));
+  if (!isBrowser) detail.append(control('Go to reference in Word', () => returnToReference(ref), 'link'));
   const changes = element('div');
   changes.id = 'preview';
   changes.setAttribute('aria-live', 'polite');
@@ -463,10 +504,10 @@ function renderDetail(ref, index) {
   }
   preview(ref);
   reviewActions(detail, ref, index);
-  const formatting = element('section', null, 'lane');
+  const formatting = element('section', null, 'lane issue-section');
   const ops = box.operations.filter(op => !['linked', 'skip'].includes(op.action));
   const tools = element('div', null, 'row lane-header');
-  tools.append(element('h3', 'Formatting · ' + ops.length));
+  tools.append(element('h3', 'Suggested changes · ' + ops.length));
   formatting.append(tools);
   const choices = editable(ref);
   if (isBrowser && choices.length > 1) {
@@ -494,8 +535,8 @@ function renderDetail(ref, index) {
   }
   if (!ops.length) formatting.append(element('p', 'No formatting changes suggested.', 'ok'));
   for (const op of ops) formatting.append(operationLine(ref, op));
-  const verify = element('section', null, 'lane');
-  const verifyHeading = element('h3', 'Verification · ' + (box.verification.length + Number(Boolean(ref.repeat || ref.similar)) + Number(Boolean(ref.citationIssue))));
+  const verify = element('section', null, 'lane issue-section verification-section');
+  const verifyHeading = element('h3', 'Checks · ' + (box.verification.length + Number(Boolean(ref.repeat || ref.similar)) + Number(Boolean(ref.citationIssue))));
   verifyHeading.id = 'verification-heading';
   verifyHeading.tabIndex = -1;
   verify.append(verifyHeading);
@@ -511,7 +552,13 @@ function renderDetail(ref, index) {
     list.append(element('summary', 'Cited ' + ref.citations.length + ' times'));
     for (const hit of ref.citations) {
       const label = hit.label + ' · Paragraph ' + (hit.paragraph + 1);
-      list.append(isBrowser ? element('p', label) : control(label, () => locateCitation(hit), 'link'));
+      if (isBrowser) list.append(element('p', label));
+      else {
+        const line = element('p', null, 'citation-navigation');
+        line.append(control(label, () => locateCitation(hit), 'link'),
+          control('Return to reference', () => returnToReference(ref), 'link'));
+        list.append(line);
+      }
     }
     verify.append(list);
   }
@@ -543,7 +590,7 @@ function renderDetail(ref, index) {
   for (const task of box.verification) {
     if (task !== 'DOI metadata unavailable') verify.append(element('p', task, 'attention'));
   }
-  renderFieldChecks(verify, extraction.review_fields, byId('narrow').value);
+  renderFieldChecks(verify, extraction.review_fields, byId('narrow').value, ref);
   if (extraction.provider_authors?.length) {
     const authors = element('details');
     authors.append(element('summary', 'Crossref authors · ' + extraction.provider_authors.length));

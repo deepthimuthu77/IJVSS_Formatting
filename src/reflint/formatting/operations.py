@@ -178,6 +178,12 @@ def glassbox(text, row, findings, edits, work=None):
     verify = verification_tasks(row)
     operations = []
     boundary = title_boundary(text, fields)
+    layout = row.get('layout') or {}
+    if layout.get('kind') in ('journal', 'article'):
+        end_title = layout['spans']['title'][1]
+        start_journal = layout['spans']['journal'][0]
+        if text[end_title:start_journal].strip() == RULES['title_separator']:
+            boundary = text.index(RULES['title_separator'], end_title, start_journal)
     token = find_doi(text)
     body = text[:token.start].rstrip() if token else text
     for finding in findings:
@@ -199,6 +205,11 @@ def glassbox(text, row, findings, edits, work=None):
         action, reason, replacement = 'review', message, None
         if rule == 'DOI_LOOKUP':
             action, reason = 'skip', 'No printed DOI. Lookup is optional.'
+        elif (rule == 'REFERENCE_REVIEW' and layout.get('kind') == 'book-chapter'
+              and work and work.get('type') == 'book-chapter' and row['doi_status'] == 'matched'
+              and states.get('venue') in ('matched', 'equivalent') and states.get('year') == 'matched'
+              and not disputed and message in ('Review journal and volume manually', 'Review source type or year')):
+            action, reason = 'skip', 'Confirmed chapter, book and year.'
         elif (rule == 'REFERENCE_REVIEW' and states.get('source') == 'needs review'
               and 'Check publication type or locator' in row['review']
               and message in ('Review journal and volume manually', 'Review source type or year')):
@@ -208,7 +219,8 @@ def glassbox(text, row, findings, edits, work=None):
             action, reason = 'skip', 'Patent identifier, not a journal issue.'
         elif (rule == 'TITLE_SEPARATOR' and boundary is not None
               and text[boundary] == RULES['title_separator']
-              and (not blocked or states['title'] in ('matched', 'equivalent', 'printed'))):
+              and (not blocked or states['title'] in ('matched', 'equivalent', 'printed')
+                   or layout.get('kind') in ('journal', 'article'))):
             action, reason = 'skip', 'Printed title already has the required separator.'
         elif blocked:
             reason = 'Check ' + ', '.join(sorted(blocked))
@@ -229,6 +241,8 @@ def glassbox(text, row, findings, edits, work=None):
                 action, reason = 'skip', 'Confirmed source structure. No volume edit needed.'
         elif rule == 'LOCATOR_REVIEW' and states.get('locator') == 'article_number':
             action, reason = 'skip', 'Metadata confirms the printed article number.'
+        elif rule == 'LOCATOR_REVIEW' and states.get('locator') == 'page':
+            action, reason = 'skip', 'Metadata confirms the printed page number.'
         elif rule.endswith('_ITALICS') or rule in ('VOLUME_ISSUE_FORMAT', 'ARTICLE_NUMBER_FORMAT'):
             action = 'approve'
         elif (rule == 'AUTHOR_SERIAL_COMMA' and start not in edits

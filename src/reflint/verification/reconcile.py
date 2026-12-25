@@ -4,7 +4,7 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 
-from ..formatting.check import YEAR
+from ..formatting.check import JOURNAL_ABBREVIATIONS, JOURNAL_TERM_ABBREVIATIONS, YEAR
 from .crossref_verify import work_year
 from ..parsing.doi import find_doi
 
@@ -61,7 +61,7 @@ def surname_evidence(prefix, authors):
     if not authors or len(parts) != len(authors):
         return False
     for part, name in zip(parts, authors):
-        match = re.fullmatch(r'(?:[^\W\d_]\.\s*)+([^.,]+)', part)
+        match = re.fullmatch(r'(?:[^\W\d_]\.\s*[-‐‑]?\s*)+([^.,]+)', part)
         if not match or not key(name) or key(match[1]) != key(name):
             return False
     return True
@@ -143,6 +143,8 @@ def expanded_venue(printed, published, *, corroborated=False):
         alternatives = {word}
         if word in forms:
             alternatives.add(forms[word])
+        if word in JOURNAL_TERM_ABBREVIATIONS:
+            alternatives.add(key(JOURNAL_TERM_ABBREVIATIONS[word]))
         if corroborated:
             alternatives.update(CORROBORATED_FORMS.get(word, ()))
         if word in ('of', 'the', 'and'):
@@ -165,6 +167,9 @@ def journal_alias(printed, published):
     def tokens(value):
         return re.findall(r'\w+', html.unescape(value or '').lower().replace('&', ' and '))
 
+    if any(key(published) == key(name) and key(printed) == key(short)
+           for name, short in JOURNAL_ABBREVIATIONS.items()):
+        return True
     for name, forms in JOURNAL_NAMES.items():
         if key(published) == key(name) and key(printed) in {key(form) for form in forms}:
             return True
@@ -187,7 +192,8 @@ def volume_equivalent(left, right):
 
 def title_check(body, fields, work):
     published = html.unescape((work.get('title') or [''])[0])
-    plain = re.sub(r'</?(?:i|b|em|strong|italic|bold|sub|sup)>', '', published, flags=re.I)
+    plain = re.sub(r'</?(?:i|b|em|strong|italic|bold|sub|sup|scp)>', '', published, flags=re.I)
+    plain = re.sub(r'\s+', ' ', plain).strip()
     subtitle = html.unescape((work.get('subtitle') or [''])[0])
     if subtitle and not key(plain).endswith(key(subtitle)):
         plain += ': ' + subtitle
@@ -207,6 +213,23 @@ def author_check(body, fields, authors, year):
     names = fields.get('authors') or []
     if not authors or not all(authors):
         return 'unresolved'
+    if year:
+        prefix = body[:year.start()].strip(' .,')
+        if len(names) == len(authors) and author_prefix(body, names):
+            parts = re.split(r',\s*(?:and\s+)?|\s+and\s+', prefix)
+            if len(parts) == len(names) and all(
+                    key(family) == key(name) or (
+                        re.fullmatch(re.escape(name) + r'(?:\s+[^\W\d_]\.)+', family, re.I)
+                        and key(family) == key(name + part[:-len(name)]))
+                    for name, family, part in zip(names, authors, parts)):
+                if any(key(name) != key(family) for name, family in zip(names, authors)):
+                    return 'equivalent'
+        shortened = re.fullmatch(r'(.+?)[,\s]+et\.?\s+al', prefix, re.I)
+        if shortened:
+            printed = re.sub(r'(?<=\w)\.\.(?=\s)', '.', shortened[1])
+            if (0 < len(names) < len(authors)
+                    and printed_families(printed, names, authors[:len(names)])):
+                return 'equivalent'
     if year and printed_families(body[:year.start()], names, authors):
         return 'matched' if list(map(key, names)) == list(map(key, authors)) else 'equivalent'
     if year and surname_evidence(body[:year.start()], authors):
@@ -298,6 +321,9 @@ def check_identity(body, fields, work, doi, decisions):
 def check_venue(body, fields, work):
     published = html.unescape((work.get('container-title') or [''])[0])
     printed = fields.get('venue')
+    if work.get('type') == 'book-chapter' and printed and any(
+            key(printed) == key(name) for name in work.get('container-title') or []):
+        return 'matched'
     if not published:
         return 'unavailable'
     if venue_matches(printed, published):
@@ -669,7 +695,7 @@ def reconcile(text, extracted, work=None, *, layout=None):
     decisions = {}
     token = find_doi(text)
     doi = token.identifier if token else None
-    body = text[:token.start].rstrip() if token else text
+    body = text[:token.start].rstrip().removesuffix(',').rstrip() if token else text
     status = 'unavailable' if token else 'no_doi'
     if token and not doi:
         reasons.append('Malformed DOI')
@@ -710,7 +736,7 @@ def reconcile(text, extracted, work=None, *, layout=None):
 
     if not fields.get('title') or key(fields['title']) not in key(body):
         reasons.append('Check title')
-    if not ordered_names(fields.get('authors') or [], body):
+    if decisions.get('authors') != 'equivalent' and not ordered_names(fields.get('authors') or [], body):
         reasons.append('Check author names')
     if not doi:
         local_checks(body, fields, year, reasons, decisions)
@@ -720,13 +746,17 @@ def reconcile(text, extracted, work=None, *, layout=None):
                 and tail and tail['pages'] == fields['pages'] and work.get('type') == 'journal-article'):
             fields['article_number'] = fields['pages']
             decisions['locator'] = 'article_number'
+        elif (status == 'matched' and tail and tail['pages'] == fields['pages']
+              and str(work.get('page')) == fields['pages'] and not work.get('article-number')):
+            decisions['locator'] = 'page'
         else:
             decisions['locator'] = 'unresolved'
             reasons.append('Check page versus article number')
     if not reasons:
         venue = fields.get('venue') or ''
         title = fields['title']
-        if venue and (venue.startswith('/') or key(title) + key(venue) not in key(body)
+        chapter = layout and layout['kind'] == 'book-chapter'
+        if venue and not chapter and (venue.startswith('/') or key(title) + key(venue) not in key(body)
                       or re.search(r',\s*(?:i\s*nt|j|proc)\.?$', title, re.I)):
             reasons.append('Check title and venue boundary')
         tail = TAIL.search(body)

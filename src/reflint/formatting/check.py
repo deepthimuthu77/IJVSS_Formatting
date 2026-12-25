@@ -77,6 +77,28 @@ JOURNALS.update({
     'Discover Nano', 'Adv. Compos. Mater.', 'Sci. China Technol. Sci.',
     'J. Thermal Sci. & Engg. Apps.', 'Int. J. Vehicle Structures & Systems'
 })
+JOURNALS.update({
+    'Composites Part C: Open Access', 'Materials Today Sustainability',
+    'Progress in Energy and Combustion Science', 'Progress in Materials Science',
+    'Nano-Micro Letters', 'Materials & Design', 'Aerospace Sci. & Tech.', 'Sensors',
+})
+
+JOURNAL_TERM_ABBREVIATIONS = {
+    'journal': 'J.', 'applications': 'Apps.', 'engineering': 'Engg.',
+    'mechanical': 'Mech.', 'science': 'Sci.', 'sciences': 'Sci.',
+    'technology': 'Technol.', 'international': 'Int.', 'advanced': 'Adv.',
+    'materials': 'Mater.', 'composites': 'Compos.', 'manufacturing': 'Manuf.',
+    'structural': 'Struct.', 'infrastructure': 'Infrastruct.', 'research': 'Res.',
+    'electronics': 'Electron.', 'electrical': 'Electr.', 'computational': 'Comput.',
+    'instrumentation': 'Instrum.', 'transportation': 'Transp.', 'aerospace': 'Aerosp.',
+    'biotechnology': 'Biotechnol.', 'spectroscopy': 'Spectrosc.',
+    'transactions': 'Trans.', 'proceedings': 'Proc.', 'review': 'Rev.',
+    'reviews': 'Rev.', 'letters': 'Lett.', 'polymer': 'Polym.', 'polymers': 'Polym.',
+    'chemistry': 'Chem.', 'chemical': 'Chem.', 'physics': 'Phys.', 'dynamics': 'Dyn.',
+    'automation': 'Autom.', 'robotics': 'Robot.', 'control': 'Contr.', 'systems': 'Syst.',
+    'communications': 'Commun.', 'reliability': 'Reliab.', 'environmental': 'Environ.',
+    'sustainable': 'Sustain.', 'metallurgy': 'Metall.',
+}
 
 JOURNAL_ABBREVIATIONS = {
     'Chemical Engineering Journal': 'Chemical Engg. J.',
@@ -87,7 +109,9 @@ JOURNAL_ABBREVIATIONS = {
     'Composites Part B: Engineering': 'Composites Part B: Engg.',
     'Journal of Vinyl and Additive Technology': 'J. Vinyl and Additive Technology',
     'Structural and Infrastructure Engineering': 'Struct. Infrastruct. Engg.',
-    'Journal of Composite Materials': 'J Composite Materials',
+    'Structure and Infrastructure Engineering': 'Struct. Infrastruct. Engg.',
+    'International Journal on Interactive Design and Manufacturing (IJIDeM)': 'Int. J. Interact. Des. & Manuf.',
+    'Journal of Composite Materials': 'J. Composite Materials',
     'Applied Spectroscopy Reviews': 'Appl. Spectrosc. Rev.',
     'Polymer Bulletin': 'Polym. Bull.',
     'Polymer Composites': 'Polym. Compos.',
@@ -99,7 +123,7 @@ JOURNALS.update(JOURNAL_ABBREVIATIONS.values())
 
 
 def journal_span(s):
-    core = LINK.split(s, maxsplit=1)[0].rstrip()
+    core = LINK.split(s, maxsplit=1)[0].rstrip().removesuffix(',').rstrip()
     year = YEAR.search(core)
     if not year or not core[:year.start()].strip() or re.search(
             r'\b(?:thesis|proceedings|conference|springer|chapter)\b|\beds?\.|[.,]\s+in\s+',core,re.I):
@@ -117,7 +141,7 @@ def journal_span(s):
         name = core[start:end]
         if not core[year.end()+1:start-1].strip(' .,'):
             continue
-        if name in JOURNALS or re.fullmatch(
+        if ' '.join(name.split()) in JOURNALS or re.fullmatch(
                 r'(?:International )?Journal of [A-Z][\w-]*(?: (?:[A-Z][\w-]*|of|and|the|&)){0,8}',name):
             matches.append((start,end))
     return matches[0] if len(matches)==1 else None
